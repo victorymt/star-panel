@@ -18,6 +18,11 @@ Item {
     implicitHeight: logImageInputVisible ? mainRowHeight + attachmentRowHeight : mainRowHeight
     property bool inputActive: textInput.activeFocus || logImageField.activeFocus
     property bool cmdMode: false
+    property bool submitting: false
+    property int commandTimeoutMs: 15000
+    readonly property bool attachmentBusy: clipboardImagePaste.busy
+    readonly property bool busy: root.submitting || root.attachmentBusy
+    readonly property bool compact: width < 320
     readonly property bool logImageInputVisible: !cmdMode && typeSelector.typeModels[typeSelector.currentIndex].type === "log"
     readonly property string pipeHelperPath: Quickshell.shellDir + "/src/starcatch-pipe.sh"
 
@@ -26,6 +31,7 @@ Item {
 
     // 底部所有类型切换入口都写入 Panel 的唯一 tab 状态。
     function setTypeIndex(index) {
+        if (root.busy) return;
         var len = typeSelector.typeModels.length;
         if (len === 0) return;
         var next = Number(index);
@@ -36,6 +42,7 @@ Item {
 
     // 供列表的 vim `:` 调用：进命令模式（设 ":" 自动触发 onTextChanged）
     function enterCommandMode() {
+        if (root.busy) return;
         textInput.text = ":";
         textInput.forceActiveFocus();
     }
@@ -83,7 +90,9 @@ Item {
         id: focusTimer
         interval: cfg.animationDuration
         repeat: false
-        onTriggered: textInput.forceActiveFocus()
+        onTriggered: {
+            if (panel.panelVisible && !root.submitting) textInput.forceActiveFocus();
+        }
     }
 
     ClipboardImagePaste {
@@ -208,14 +217,15 @@ Item {
 
             // 模式徽章（vim 风格 INSERT/NORMAL/CMD）
             Text {
-                text: root.cmdMode ? "⌨ CMD"
+                text: root.submitting ? "提交中…" : root.cmdMode ? "⌨ CMD"
                     : (root.inputActive ? "✎ INSERT" : "▸ NORMAL")
                 color: root.cmdMode ? (theme ? theme.blue : "#89b4fa")
                     : (root.inputActive ? (theme ? theme.green : "#a6e3a1")
                                         : (theme ? theme.subtext1 : "#a6adc8"))
                 font.pixelSize: cfg.fontTiny
                 font.bold: true
-                Layout.preferredWidth: 64
+                visible: !root.compact || root.submitting
+                Layout.preferredWidth: Math.max(64, implicitWidth)
                 horizontalAlignment: Text.AlignHCenter
                 verticalAlignment: Text.AlignVCenter
             }
@@ -224,17 +234,19 @@ Item {
             Text {
                 text: typeSelector.typeModels[typeSelector.currentIndex].icon
                 font.pixelSize: cfg.fontMedium
-                visible: !root.cmdMode
+                visible: !root.cmdMode && !root.compact
             }
 
             // 快速输入框
             TextField {
                 id: textInput
+                objectName: "captureText"
+                readOnly: root.submitting
                 Layout.fillWidth: true
                 verticalAlignment: Text.AlignVCenter
                 color: theme ? theme.text : "#cdd6f4"
                 placeholderTextColor: theme ? theme.subtext1 : "#a6adc8"
-                placeholderText: root.cmdMode ? ": 输入命令... (:help 查看全部)" : "快速捕获...  Tab切换 Enter提交"
+                placeholderText: root.cmdMode ? "命令" : "快速捕获..."
                 font.pixelSize: cfg.fontBase
                 clip: true
                 activeFocusOnPress: true
@@ -263,6 +275,11 @@ Item {
 
                 // Tab 切换类型 / 切换命令候选；vim/emacs 文本编辑绑定
                 Keys.onPressed: function(event) {
+                    if (root.submitting) {
+                        if (event.key === Qt.Key_Escape) panel.focusCurrentList();
+                        event.accepted = true;
+                        return;
+                    }
                     if (clipboardImagePaste.isPasteShortcut(event)) {
                         clipboardImagePaste.requestPaste(textInput, root.logImageInputVisible);
                         event.accepted = true;
@@ -304,6 +321,7 @@ Item {
                 }
 
                 function executeCommand(cmd) {
+                    if (root.busy) return;
                     var action = CommandRouter.resolve(cmd);
                     switch (action.type) {
                     case "close":
@@ -355,6 +373,10 @@ Item {
                 }
 
                 function submit() {
+                    if (root.busy) {
+                        panel.showToast(root.submitting ? "⏳ 捕获中..." : "⏳ 正在读取剪贴板，请稍后提交");
+                        return;
+                    }
                     if (root.cmdMode) {
                         if (cmdPanel.candidates.length === 0) {
                             panel.showToast("⚠️ 未知命令 · :help 查看全部");
@@ -367,10 +389,6 @@ Item {
                     }
                     var inputText = textInput.text.trim();
                     if (inputText === "") return;
-                    if (pipeProc.running) {
-                        panel.showToast("⏳ 捕获中...");
-                        return;
-                    }
 
                     if (inputText[0] === ":") {
                         executeCommand(inputText.split(" ")[0]);
@@ -379,29 +397,19 @@ Item {
 
                     var type = typeSelector.typeModels[typeSelector.currentIndex].type;
 
-                    pipeProc.pendingType = type;
-                    pipeProc.pendingText = inputText;
-                    pipeProc.pendingImages = type === "log" ? logImageField.text : "";
-
                     var logCommand = type === "log" ? root.buildLogAddCommand(inputText, logImageField.text) : null;
                     if (logCommand && logCommand.error) {
                         panel.showToast("⚠️ " + logCommand.error);
                         return;
                     }
 
-                    if (logCommand && logCommand.command) {
-                        pipeProc.command = logCommand.command;
-                    } else {
-                        pipeProc.command = StarcatchCommands.pipeCommand(
+                    var command = logCommand && logCommand.command
+                        ? logCommand.command : StarcatchCommands.pipeCommand(
                             root.pipeHelperPath, cfg.starcatchPath, type, inputText
                         );
-                    }
-                    pipeProc.timedOut = false;
-                    pipeProc.running = true;
-
-                    textInput.text = "";
-                    if (type === "log") logImageField.text = "";
-                    textInput.forceActiveFocus();
+                    root.submitting = true;
+                    pipeProc.start(command, { type: type, paths: type === "log"
+                        ? clipboardImagePaste.ownedPaths.slice() : [] });
                 }
 
                 Keys.onReturnPressed: submit()
@@ -410,12 +418,14 @@ Item {
             // 类型切换按钮
             Button {
                 id: typeSelector
+                enabled: !root.busy
                 property var typeModels: [
                     { type: "todo", label: "📋 待办", icon: "📋" },
                     { type: "idea", label: "💭 灵感", icon: "💭" },
                     { type: "log",  label: "📓 日志", icon: "📓" }
                 ]
                 readonly property int currentIndex: panel.activeTabIndex
+                Layout.preferredWidth: root.compact ? cfg.iconButtonSize : implicitWidth
 
                 function indexFromType(type) {
                     for (var i = 0; i < typeModels.length; i++) {
@@ -425,12 +435,15 @@ Item {
                 }
 
                 contentItem: Text {
-                    text: typeSelector.typeModels[typeSelector.currentIndex].label
+                    text: root.compact ? typeSelector.typeModels[typeSelector.currentIndex].icon
+                        : typeSelector.typeModels[typeSelector.currentIndex].label
                     color: theme ? theme.subtext0 : "#a6adc8"
                     font.pixelSize: cfg.fontSmall
                 }
 
                 flat: true
+                ToolTip.visible: hovered
+                ToolTip.text: typeModels[currentIndex].label
                 onClicked: {
                     root.setTypeIndex((typeSelector.currentIndex + 1) % typeSelector.typeModels.length);
                 }
@@ -465,6 +478,8 @@ Item {
 
                 TextField {
                     id: logImageField
+                    objectName: "captureImages"
+                    readOnly: root.submitting
                     Layout.fillWidth: true
                     color: theme ? theme.text : "#cdd6f4"
                     placeholderTextColor: theme ? theme.subtext1 : "#a6adc8"
@@ -474,6 +489,11 @@ Item {
                     background: null
                     onAccepted: textInput.submit()
                     Keys.onPressed: function(event) {
+                        if (root.submitting) {
+                            if (event.key === Qt.Key_Escape) panel.focusCurrentList();
+                            event.accepted = true;
+                            return;
+                        }
                         if (clipboardImagePaste.isPasteShortcut(event)) {
                             clipboardImagePaste.requestPaste(logImageField, true);
                             event.accepted = true;
@@ -497,6 +517,7 @@ Item {
 
                 Button {
                     flat: true
+                    enabled: !root.busy
                     visible: logImageField.text !== ""
                     Layout.preferredWidth: 24
                     Layout.preferredHeight: 24
@@ -523,52 +544,28 @@ Item {
 
         // pipe 写入 Process：写入完成后再刷新对应列表，避免读到写入前的旧数据；
         // 失败时通过 panel 的 toast 给用户反馈。
-        Process {
+        CommandProcess {
             id: pipeProc
-            running: false
-            property string pendingType: ""
-            property string pendingText: ""
-            property string pendingImages: ""
-                property bool timedOut: false
-            stdout: StdioCollector {}
-            stderr: StdioCollector { id: pipeStderr }
-            onExited: function(exitCode, exitStatus) {
-                var timedOut = pipeProc.timedOut;
-                pipeProc.timedOut = false;
-                if (timedOut) return;
-                if (exitCode !== 0) {
-                    var detail = pipeStderr.text.trim();
-                    panel.showToast("❌ 捕获失败" + (detail ? "：" + detail.split("\n")[0] : "（退出码 " + exitCode + "）"));
-                    restorePendingPipeInput();
+            timeoutMs: root.commandTimeoutMs
+            onFinished: function(context, exitCode, output, error, outcome) {
+                root.submitting = false;
+                if (outcome !== "success") {
+                    var detail = error.trim();
+                    panel.showToast(outcome === "timeout" ? "⚠️ 提交结果未确认，请核对列表后再试"
+                        : outcome === "startFailed" ? "❌ 无法启动 Starcatch，请检查可执行文件路径"
+                        : "❌ 捕获失败" + (detail ? "：" + detail.split("\n")[0] : "（退出码 " + exitCode + "）"));
+                    if (outcome === "timeout") panel.reloadData(context.type);
                 } else {
-                    if (pendingType === "log") clipboardImagePaste.cleanupAll();
+                    textInput.text = "";
+                    if (context.type === "log") {
+                        logImageField.text = "";
+                        clipboardImagePaste.cleanupPaths(context.paths);
+                    }
                     panel.showToast("✨ 已捕获");
-                    if (pendingType) panel.reloadData(pendingType);
+                    panel.reloadData(context.type);
                 }
-                pendingType = "";
-                pendingText = "";
-                pendingImages = "";
+                if (panel.panelVisible && root.inputActive) textInput.forceActiveFocus();
             }
-        }
-
-        ProcessGuard {
-            process: pipeProc
-            onTimeout: {
-                pipeProc.timedOut = true;
-                panel.showToast("❌ 捕获超时，请检查 Starcatch 是否运行");
-                restorePendingPipeInput();
-            }
-        }
-
-        function restorePendingPipeInput() {
-            textInput.text = pipeProc.pendingText;
-            logImageField.text = pipeProc.pendingImages;
-            root.setTypeIndex(typeSelector.indexFromType(pipeProc.pendingType));
-            root.cmdMode = false;
-            pipeProc.pendingType = "";
-            pipeProc.pendingText = "";
-            pipeProc.pendingImages = "";
-            textInput.forceActiveFocus();
         }
     }
 }

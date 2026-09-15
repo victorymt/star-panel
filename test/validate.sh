@@ -46,9 +46,14 @@ echo "== clipboard helper =="
 bash test/clipboard_image_test.sh
 echo "OK: clipboard helper passed"
 
+echo "== QML runtime tests =="
+require_command quickshell
+node test/runtime_test.js
+echo "OK: isolated QML runtime tests passed"
+
 echo "== diff check =="
 require_command git
 git diff --check
 echo "OK: diff check passed"
 
-echo "Validation passed (no Quickshell process was stopped or restarted)."
+echo "Validation passed (the desktop Quickshell instance was not stopped or restarted)."

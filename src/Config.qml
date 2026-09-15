@@ -49,6 +49,7 @@ Item {
 
     // ── 日志时间范围：0=全部，1/3/7/30=最近 N 天 ──
     property int logFilterDays: 3
+    property int ideaFilterDays: 7
 
     // ── 持久化路径 ──
     readonly property string settingsDir: homeDir + "/.config/star-panel"
@@ -91,6 +92,7 @@ Item {
                     }
                     if (typeof data.logFilterDays === "number")
                         config.logFilterDays = config.normalizeLogFilterDays(data.logFilterDays);
+                    config.ideaFilterDays = config.normalizeIdeaFilterDays(data.ideaFilterDays);
                 } catch (e) {
                     console.warn("star-panel: failed to parse settings.json:", e.message);
                 }
@@ -119,7 +121,8 @@ Item {
                 uiScale: normalizeUiScale(uiScale),
                 todoFilter: todoFilter,
                 todoProjectFilter: normalizeTodoProjectFilter(todoProjectFilter),
-                logFilterDays: normalizeLogFilterDays(logFilterDays)
+                logFilterDays: normalizeLogFilterDays(logFilterDays),
+                ideaFilterDays: normalizeIdeaFilterDays(ideaFilterDays)
             };
             var json = JSON.stringify(data, null, 2);
             Quickshell.execDetached([
@@ -138,6 +141,10 @@ Item {
     function normalizeLogFilterDays(value) {
         var days = Number(value);
         return days === 0 || days === 1 || days === 3 || days === 7 || days === 30 ? days : 3;
+    }
+
+    function normalizeIdeaFilterDays(value) {
+        return value === 0 || value === 7 || value === 30 ? value : 7;
     }
 
     // 保持项目过滤器的三态契约，并将空白字符串视为“全部项目”。

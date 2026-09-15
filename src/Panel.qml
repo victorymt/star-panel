@@ -21,6 +21,7 @@ PanelWindow {
     // ── 尺寸与定位 ──
     readonly property real panelWidth: cfg.panelWidth
     readonly property real panelMargin: cfg.panelMargin
+    readonly property bool compactLayout: panelWidth < 360
     property int activeTabIndex: cfg.defaultTab
 
     // 窗口铺满屏幕宽度（透明背景，exclusionMode: Ignore 不占空间），
@@ -75,6 +76,7 @@ PanelWindow {
 
     // 仅切换主面板 tab，不抢焦点（供快速输入 Tab 切类型时联动）
     function setMainTab(index) {
+        if (quickInput.busy) return;
         var next = Number(index);
         if (!isFinite(next) || next < 0 || next >= tabBar.tabs.length) return;
         next = Math.floor(next);
@@ -263,7 +265,7 @@ PanelWindow {
 
     // ── 配置 & 主题色 ──
     Colors { id: theme }
-    Config { id: cfg }
+    Config { id: cfg; objectName: "panelConfig" }
 
     // ── 主题预设应用 ──
     Connections {
@@ -348,6 +350,7 @@ PanelWindow {
     // ── 背景面板（靠右） ──
     Rectangle {
         id: backdrop
+        objectName: "panelBackdrop"
         x: parent.width - panelWidth - panelMargin + slideOffset
         y: panelMargin
         width: panelWidth
@@ -367,16 +370,18 @@ PanelWindow {
             // ── 头部 ──
             RowLayout {
                 Layout.fillWidth: true
-                spacing: 8
+                Layout.minimumWidth: 0
+                spacing: panel.compactLayout ? 4 : 8
 
                 Text {
                     text: "⭐ 星捕"
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    elide: Text.ElideRight
                     color: theme.text
                     font.pixelSize: cfg.fontXl
                     font.bold: true
                 }
-
-                Item { Layout.fillWidth: true }
 
                 BusyIndicator {
                     visible: dataFetcher.loading
@@ -388,7 +393,7 @@ PanelWindow {
 
                 Button {
                     flat: true
-                    Layout.preferredWidth: cfg.iconButtonSize
+                    Layout.preferredWidth: panel.compactLayout ? 32 : cfg.iconButtonSize
                     Layout.preferredHeight: cfg.iconButtonSize
                     onClicked: dataFetcher.reload()
                     contentItem: Text {
@@ -411,7 +416,7 @@ PanelWindow {
 
                 Button {
                     flat: true
-                    Layout.preferredWidth: cfg.iconButtonSize
+                    Layout.preferredWidth: panel.compactLayout ? 32 : cfg.iconButtonSize
                     Layout.preferredHeight: cfg.iconButtonSize
                     onClicked: settingsPanel.open()
                     contentItem: Text {
@@ -434,7 +439,7 @@ PanelWindow {
 
                 Button {
                     flat: true
-                    Layout.preferredWidth: cfg.iconButtonSize
+                    Layout.preferredWidth: panel.compactLayout ? 32 : cfg.iconButtonSize
                     Layout.preferredHeight: cfg.iconButtonSize
                     onClicked: helpPanel.open()
                     contentItem: Text {
@@ -458,7 +463,7 @@ PanelWindow {
 
                 Button {
                     flat: true
-                    Layout.preferredWidth: cfg.iconButtonSize
+                    Layout.preferredWidth: panel.compactLayout ? 32 : cfg.iconButtonSize
                     Layout.preferredHeight: cfg.iconButtonSize
                     onClicked: panel.panelVisible = false
                     contentItem: Text {
@@ -484,6 +489,7 @@ PanelWindow {
             RowLayout {
                 id: tabBar
                 Layout.fillWidth: true
+                Layout.minimumWidth: 0
                 spacing: 4
                 readonly property int currentIndex: panel.activeTabIndex
 
@@ -501,11 +507,14 @@ PanelWindow {
                         required property int index
 
                         Layout.fillWidth: true
+                        Layout.minimumWidth: 0
+                        Layout.preferredHeight: cfg.controlHeight
                         flat: true
                         onClicked: panel.setMainTab(index)
 
                         contentItem: Text {
                             text: modelData.label
+                            elide: Text.ElideRight
                             color: tabBar.currentIndex === index ? theme.text : theme.subtext1
                             font.pixelSize: cfg.fontBase
                             font.bold: tabBar.currentIndex === index
@@ -538,8 +547,10 @@ PanelWindow {
             // ── 数据刷新协调器 ──
             ReloadCoordinator {
                 id: dataFetcher
+                objectName: "panelLoader"
                 starcatchPath: cfg.starcatchPath
                 logFilterDays: cfg.normalizeLogFilterDays(cfg.logFilterDays)
+                ideaFilterDays: cfg.normalizeIdeaFilterDays(cfg.ideaFilterDays)
                 activeTabIndex: tabBar.currentIndex
                 panelVisible: panel.panelVisible
             }
@@ -593,11 +604,18 @@ PanelWindow {
             StackLayout {
                 id: tabContent
                 Layout.fillWidth: true
+                Layout.minimumWidth: 0
                 Layout.fillHeight: true
                 currentIndex: tabBar.currentIndex
 
                 TodoList { id: todoList; items: dataFetcher.todos; loading: dataFetcher.todoLoading }
-                IdeaList { id: ideaList; items: dataFetcher.ideas; loading: dataFetcher.ideaLoading }
+                IdeaList {
+                    id: ideaList
+                    objectName: "panelIdeas"
+                    items: dataFetcher.ideas
+                    loading: dataFetcher.ideaLoading
+                    displayedFilterDays: dataFetcher.ideasLoadedDays
+                }
                 LogList  { id: logList;  items: dataFetcher.logs;  loading: dataFetcher.logLoading }
             }
 

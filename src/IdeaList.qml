@@ -13,6 +13,9 @@ Item {
     readonly property var colors: theme
     property string searchText: ""
     property bool searchActive: searchField.activeFocus
+    readonly property int filterDays: cfg.normalizeIdeaFilterDays(cfg.ideaFilterDays)
+    property int displayedFilterDays: -1
+    readonly property string rangeLabel: rangeName(filterDays)
     readonly property string itemType: "idea"
     readonly property alias detailPopupControl: detailPopup
     readonly property alias editPopupControl: editPopup
@@ -30,6 +33,18 @@ Item {
 
     function focusSearch() { searchField.forceActiveFocus(); }
     function focusList() { listView.forceActiveFocus(); }
+
+    function rangeName(days) {
+        return days === 0 ? "全部" : "近 " + days + " 天";
+    }
+
+    function setFilterDays(days) {
+        if (!cfg.settingsLoaded) return;
+        var next = cfg.normalizeIdeaFilterDays(days);
+        if (cfg.ideaFilterDays === next) return;
+        cfg.ideaFilterDays = next;
+        cfg.saveSettings();
+    }
 
     function currentItem() {
         var m = listView.model;
@@ -111,14 +126,56 @@ Item {
         });
     }
 
-    // ── 搜索框 ──
-    TextField {
-        id: searchField
+    ColumnLayout {
+        id: rangeBar
         anchors.top: parent.top
         anchors.left: parent.left
         anchors.right: parent.right
+        spacing: 4
+
+        ComboBox {
+            id: rangeSelector
+            objectName: "ideaRange"
+            Layout.fillWidth: true
+            Layout.preferredHeight: cfg.compactControlHeight
+            enabled: cfg.settingsLoaded
+            textRole: "label"
+            model: [
+                { label: "近 7 天", days: 7 },
+                { label: "近 30 天", days: 30 },
+                { label: "全部", days: 0 }
+            ]
+            currentIndex: root.filterDays === 0 ? 2 : root.filterDays === 30 ? 1 : 0
+            onActivated: root.setFilterDays(model[index].days)
+            font.pixelSize: cfg.fontSmall
+            palette.button: colors.surface0
+            palette.buttonText: colors.text
+            palette.base: colors.base
+            palette.text: colors.text
+            palette.highlight: colors.surface2
+            palette.highlightedText: colors.text
+        }
+
+        Text {
+            Layout.fillWidth: true
+            visible: root.displayedFilterDays >= 0 && root.displayedFilterDays !== root.filterDays
+            text: "当前显示：" + root.rangeName(root.displayedFilterDays)
+            color: colors.subtext1
+            font.pixelSize: cfg.fontSmall
+            wrapMode: Text.WordWrap
+        }
+    }
+
+    // ── 搜索框 ──
+    TextField {
+        id: searchField
+        anchors.top: rangeBar.bottom
+        anchors.topMargin: 4
+        anchors.left: parent.left
+        anchors.right: parent.right
         height: cfg.compactControlHeight
-        placeholderText: "🔍 搜索灵感..."
+        placeholderText: "搜索灵感 · " + root.rangeName(root.displayedFilterDays >= 0
+            ? root.displayedFilterDays : root.filterDays)
         placeholderTextColor: colors ? colors.subtext1 : "#a6adc8"
         color: colors ? colors.text : "#cdd6f4"
         font.pixelSize: cfg.fontSmall
@@ -173,15 +230,18 @@ Item {
 
     // ── 空状态 ──
     Rectangle {
-        anchors.fill: parent
+        anchors.top: searchField.bottom
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
         visible: !loading && filteredItems.length === 0
         color: "transparent"
 
         Text {
             anchors.centerIn: parent
             text: {
-                if (searchText.trim()) return "🔍 没有匹配的结果";
-                return "💭 暂无灵感\n等待星光的降临~";
+                if (searchText.trim()) return "没有匹配的结果";
+                return root.rangeLabel + "暂无灵感";
             }
             color: colors ? colors.subtext1 : "#a6adc8"
             font.pixelSize: cfg.fontMedium

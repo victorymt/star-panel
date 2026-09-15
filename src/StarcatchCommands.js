@@ -23,6 +23,8 @@ function listCommand(executable, type, days) {
     var entryType = requireEntryType(type);
     if (entryType === "todo")
         return command(executable, ["--json", "todo", "list", "--all"]);
+    if (entryType === "idea" && days === 0)
+        return command(executable, ["export", "--format", "json"]);
     if (entryType === "idea")
         return command(executable, ["--json", "idea", "list", "-d", String(days || 7)]);
     if (days === 0)

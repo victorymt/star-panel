@@ -1,0 +1,302 @@
+//@ pragma UseQApplication
+import QtQuick
+import QtQuick.Controls
+import QtTest
+import Quickshell
+import "src"
+
+ShellRoot {
+    FloatingWindow {
+        id: window
+        visible: true
+        implicitWidth: 420
+        implicitHeight: 900
+
+        Item {
+            id: panel
+            anchors.fill: parent
+            property bool panelVisible: true
+            property int activeTabIndex: 0
+            property string lastToast: ""
+            property int reloads: 0
+            function showToast(message) { lastToast = message; }
+            function reloadData(type) { reloads++; }
+            function handleEmacsEdit(field, event) { return false; }
+            function switchToEnglishIme() {}
+            function setMainTab(index) { if (!quickInput.busy) activeTabIndex = index; }
+            function focusCurrentList() { forceActiveFocus(); }
+            function focusList() { forceActiveFocus(); }
+            function getDueDisplay(due) { return due || ""; }
+
+            Colors { id: theme }
+            Config { id: cfg }
+            QuickInput { id: quickInput; width: parent.width; anchors.bottom: parent.bottom }
+            EditPopup { id: editor }
+            ReloadCoordinator { id: loader; starcatchPath: cfg.starcatchPath }
+            CommandProcess { id: command }
+            IdeaList { id: ideaList; width: parent.width; height: 500; visible: false }
+            ClipboardImagePaste { id: clipboard; toastTarget: panel }
+            Component { id: configComponent; Config {} }
+
+            TestCase {
+                id: tests
+                name: "Runtime"
+                when: window.visible
+                property var processResults: []
+                Connections {
+                    target: command
+                    function onFinished(context, exitCode, output, error, outcome) {
+                        tests.processResults.push({ context: context, outcome: outcome });
+                    }
+                }
+                onCompletedChanged: {
+                    if (completed) console.log("RUNTIME_RESULT " + JSON.stringify({
+                        passed: qtest_results.passCount, failed: qtest_results.failCount }));
+                }
+                function initTestCase() { tryCompare(cfg, "settingsLoaded", true); }
+                function cleanup() {
+                    tryCompare(quickInput, "submitting", false);
+                    tryCompare(editor, "saving", false);
+                    editor.dirty = false;
+                    editor.close();
+                    editor.commandTimeoutMs = 15000;
+                    quickInput.commandTimeoutMs = 15000;
+                    panel.panelVisible = true;
+                    panel.activeTabIndex = 0;
+                    field("captureText").text = "";
+                    field("captureImages").text = "";
+                    wait(50);
+                }
+                function field(name) {
+                    return findChild(name.indexOf("edit") === 0 ? editor.contentItem : quickInput, name);
+                }
+                function waitLoad() {
+                    tryCompare(editor, "loading", false);
+                    verify(editor.loaded, editor.loadError);
+                }
+                function test_process_outcomes() {
+                    processResults = [];
+                    verify(command.start(["true"], { id: 1 }));
+                    verify(!command.start(["false"], { id: 2 }));
+                    tryVerify(() => processResults.length === 1);
+                    compare(processResults[0].outcome, "success");
+                    verify(command.start(["/missing-star-panel-command"], { id: 3 }));
+                    tryVerify(() => processResults.length === 2);
+                    compare(processResults[1].outcome, "startFailed");
+                    command.timeoutMs = 50;
+                    verify(command.start(["sleep", "2"], { id: 4 }));
+                    tryVerify(() => processResults.length === 3);
+                    compare(processResults[2].outcome, "timeout");
+                    tryCompare(command, "busy", false);
+                }
+                function test_edit_cancel_reopen() {
+                    editor.openEdit("todo", "slow-A");
+                    wait(60);
+                    verify(editor.loading);
+                    editor.requestClose();
+                    editor.openEdit("todo", "B");
+                    waitLoad();
+                    compare(editor.itemId, "B");
+                    compare(field("editTitle").text, "Title B");
+                    wait(1600);
+                    compare(field("editTitle").text, "Title B");
+                }
+                function test_edit_save_locks_fields() {
+                    editor.openEdit("todo", "B");
+                    waitLoad();
+                    const title = field("editTitle");
+                    title.text = "single-save";
+                    editor.save();
+                    verify(editor.saving);
+                    verify(!title.enabled);
+                    editor.save();
+                    editor.openEdit("todo", "C");
+                    compare(editor.itemId, "B");
+                    title.forceActiveFocus();
+                    keyClick(Qt.Key_X);
+                    compare(title.text, "single-save");
+                    editor.requestClose();
+                    verify(editor.visible);
+                    tryCompare(editor, "saving", false);
+                    tryCompare(editor, "visible", false);
+                }
+                function test_edit_failure_timeout() {
+                    editor.openEdit("todo", "B");
+                    waitLoad();
+                    field("editTitle").text = "FAIL save";
+                    editor.save();
+                    tryCompare(editor, "saving", false);
+                    verify(editor.visible);
+                    verify(editor.dirty);
+                    compare(field("editTitle").text, "FAIL save");
+                    editor.commandTimeoutMs = 70;
+                    field("editTitle").text = "TIMEOUT save";
+                    editor.save();
+                    tryCompare(editor, "saving", false);
+                    verify(editor.visible);
+                    compare(field("editTitle").text, "TIMEOUT save");
+                    verify(panel.lastToast.indexOf("未确认") >= 0);
+                }
+                function test_edit_mismatched_response() {
+                    editor.openEdit("todo", "mismatch");
+                    tryCompare(editor, "loading", false);
+                    verify(!editor.loaded);
+                    verify(editor.loadError.indexOf("ID") >= 0);
+                    editor.save();
+                    verify(!editor.saving);
+                }
+                function test_edit_load_errors() {
+                    for (const id of ["empty", "invalid", "fail"]) {
+                        editor.openEdit("todo", id);
+                        tryCompare(editor, "loading", false);
+                        verify(!editor.loaded);
+                        verify(editor.loadError !== "");
+                        editor.save();
+                        verify(!editor.saving);
+                        editor.requestClose();
+                    }
+                }
+                function test_edit_load_timeout_retry() {
+                    editor.commandTimeoutMs = 70;
+                    editor.openEdit("todo", "slow-load");
+                    tryCompare(editor, "loading", false);
+                    verify(!editor.loaded);
+                    verify(editor.loadError.indexOf("超时") >= 0);
+                    editor.commandTimeoutMs = 15000;
+                    editor.startLoad();
+                    waitLoad();
+                    compare(field("editTitle").text, "Title slow-load");
+                }
+                function test_clipboard_cancel_does_not_fill_new_session() {
+                    editor.openEdit("log", "B");
+                    waitLoad();
+                    field("editLogContent").forceActiveFocus();
+                    keyClick(Qt.Key_V, Qt.ControlModifier);
+                    verify(editor.attachmentBusy);
+                    editor.dirty = false;
+                    editor.requestClose();
+                    editor.openEdit("log", "C");
+                    waitLoad();
+                    wait(400);
+                    compare(field("editImages").text, "");
+                    compare(editor.itemId, "C");
+                }
+                function test_capture_success_lock() {
+                    const input = field("captureText");
+                    input.text = "single-capture";
+                    input.forceActiveFocus();
+                    input.submit();
+                    verify(quickInput.submitting);
+                    verify(input.readOnly);
+                    input.submit();
+                    quickInput.enterCommandMode();
+                    quickInput.setTypeIndex(2);
+                    panel.setMainTab(1);
+                    compare(panel.activeTabIndex, 0);
+                    keyClick(Qt.Key_X);
+                    compare(input.text, "single-capture");
+                    tryCompare(quickInput, "submitting", false);
+                    compare(input.text, "");
+                }
+                function test_capture_failure_and_hidden_timeout() {
+                    const input = field("captureText");
+                    panel.setMainTab(2);
+                    input.text = "FAIL log";
+                    field("captureImages").text = "/tmp/existing-user-image.png";
+                    input.submit();
+                    tryCompare(quickInput, "submitting", false);
+                    compare(input.text, "FAIL log");
+                    compare(field("captureImages").text, "/tmp/existing-user-image.png");
+                    quickInput.commandTimeoutMs = 70;
+                    input.text = "TIMEOUT log";
+                    input.submit();
+                    panel.panelVisible = false;
+                    tryCompare(quickInput, "submitting", false);
+                    panel.panelVisible = true;
+                    compare(input.text, "TIMEOUT log");
+                    compare(field("captureImages").text, "/tmp/existing-user-image.png");
+                    verify(panel.lastToast.indexOf("未确认") >= 0);
+                }
+                function test_clipboard_blocks_capture() {
+                    panel.setMainTab(2);
+                    const input = field("captureText");
+                    input.text = "image-capture";
+                    input.forceActiveFocus();
+                    keyClick(Qt.Key_V, Qt.ControlModifier);
+                    verify(quickInput.attachmentBusy);
+                    input.submit();
+                    verify(!quickInput.submitting);
+                    tryCompare(quickInput, "attachmentBusy", false);
+                    tryVerify(() => field("captureImages").text.indexOf("runtime-image.png") >= 0);
+                    input.submit();
+                    tryCompare(quickInput, "submitting", false);
+                    compare(input.text, "");
+                    compare(field("captureImages").text, "");
+                }
+                function test_clipboard_blocks_save() {
+                    editor.openEdit("log", "B");
+                    waitLoad();
+                    const input = field("editLogContent");
+                    input.forceActiveFocus();
+                    keyClick(Qt.Key_V, Qt.ControlModifier);
+                    verify(editor.attachmentBusy);
+                    editor.save();
+                    verify(!editor.saving);
+                    tryCompare(editor, "attachmentBusy", false);
+                    tryVerify(() => field("editImages").text.indexOf("runtime-image.png") >= 0);
+                    editor.save();
+                    tryCompare(editor, "saving", false);
+                    verify(!editor.visible);
+                }
+                function test_history_and_range_race() {
+                    loader.ideaFilterDays = 7;
+                    loader.reload("idea");
+                    loader.ideaFilterDays = 30;
+                    loader.ideaFilterDays = 0;
+                    tryCompare(loader, "loading", false);
+                    compare(loader.ideasLoadedDays, 0);
+                    compare(loader.ideas[0].id, "historical");
+                    ideaList.items = loader.ideas;
+                    ideaList.searchText = "Historical";
+                    compare(ideaList.filteredItems.length, 1);
+                    loader.starcatchPath = "/missing-starcatch-history";
+                    loader.reload("idea");
+                    tryCompare(loader, "loading", false);
+                    verify(loader.ideaError !== "");
+                    compare(loader.ideas[0].id, "historical");
+                }
+                function test_list_errors_keep_data_and_retry_scope() {
+                    loader.starcatchPath = cfg.starcatchPath;
+                    loader.ideaFilterDays = 0;
+                    loader.reload();
+                    tryCompare(loader, "loading", false);
+                    compare(loader.ideas[0].id, "historical");
+                    for (const mode of ["empty", "invalid", "fail"]) {
+                        loader.starcatchPath = cfg.homeDir + "/" + mode + "-starcatch";
+                        loader.reload("idea");
+                        tryCompare(loader, "loading", false);
+                        verify(loader.ideaError !== "");
+                        compare(loader.ideas[0].id, "historical");
+                        loader.activeTabIndex = 1;
+                        compare(loader.activeReloadType, "idea");
+                        compare(loader.activeError, loader.ideaError);
+                    }
+                    loader.starcatchPath = cfg.starcatchPath;
+                    loader.reload(loader.activeReloadType);
+                    tryCompare(loader, "loading", false);
+                    compare(loader.ideaError, "");
+                }
+                function test_range_persistence() {
+                    compare(cfg.normalizeIdeaFilterDays(null), 7);
+                    compare(cfg.normalizeIdeaFilterDays(100), 7);
+                    ideaList.setFilterDays(0);
+                    compare(cfg.ideaFilterDays, 0);
+                    wait(550);
+                    const restored = createTemporaryObject(configComponent, panel);
+                    tryCompare(restored, "settingsLoaded", true);
+                    compare(restored.ideaFilterDays, 0);
+                }
+            }
+        }
+    }
+}

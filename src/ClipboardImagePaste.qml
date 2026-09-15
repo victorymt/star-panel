@@ -8,9 +8,9 @@ Item {
     property var toastTarget: null
     property var fallbackTarget: null
     property bool acceptImageForRequest: false
-    property bool captureStarted: false
+    property int generation: 0
     property var ownedPaths: []
-    readonly property bool busy: captureProc.running
+    readonly property bool busy: captureProc.busy
     readonly property string helperPath: Quickshell.shellDir + "/src/clipboard-image.sh"
     readonly property string stagingDir: Quickshell.cacheDir + "/star-panel/clipboard"
 
@@ -51,17 +51,20 @@ Item {
     }
 
     function requestPaste(target, acceptImage) {
-        if (captureProc.running) {
+        if (captureProc.busy) {
             showToast("⏳ 正在读取剪贴板...");
             return;
         }
         root.fallbackTarget = target;
         root.acceptImageForRequest = acceptImage;
-        root.captureStarted = false;
-        captureProc.command = [root.helperPath, "capture", root.stagingDir];
-        captureProc.timedOut = false;
-        startGuard.restart();
-        captureProc.running = true;
+        captureProc.start([root.helperPath, "capture", root.stagingDir],
+            { generation: root.generation });
+    }
+
+    function cancel() {
+        root.generation++;
+        root.fallbackTarget = null;
+        captureProc.cancel();
     }
 
     function cleanupPath(path) {
@@ -83,40 +86,30 @@ Item {
         Quickshell.execDetached(command);
     }
 
-    Timer {
-        id: startGuard
-        interval: 250
-        repeat: false
-        onTriggered: {
-            if (captureProc.running || root.captureStarted) return;
-            if (Quickshell.clipboardText !== "") {
-                root.fallbackToTextPaste();
-            } else {
-                root.fallbackTarget = null;
-                root.showToast("❌ 无法启动剪贴板图片助手");
-            }
+    function cleanupPaths(paths) {
+        for (var i = 0; i < paths.length; i++) {
+            if (root.ownedPaths.indexOf(paths[i]) >= 0) cleanupPath(paths[i]);
         }
     }
 
-    Process {
+    CommandProcess {
         id: captureProc
-        running: false
-        property bool timedOut: false
-        stdout: StdioCollector { id: captureStdout }
-        stderr: StdioCollector { id: captureStderr }
-
-        onStarted: {
-            root.captureStarted = true;
-            startGuard.stop();
-        }
-
-        onExited: function(exitCode, exitStatus) {
-            var timedOut = captureProc.timedOut;
-            captureProc.timedOut = false;
-            startGuard.stop();
-            if (timedOut) return;
-            if (exitCode === 0) {
-                var path = captureStdout.text.trim();
+        onFinished: function(context, exitCode, output, error, outcome) {
+            if (context.generation !== root.generation) {
+                if (output.trim())
+                    Quickshell.execDetached([root.helperPath, "cleanup", root.stagingDir, output.trim()]);
+                return;
+            }
+            if (outcome === "timeout" || outcome === "startFailed") {
+                if (Quickshell.clipboardText !== "") root.fallbackToTextPaste();
+                else {
+                    root.fallbackTarget = null;
+                    root.showToast(outcome === "timeout" ? "❌ 读取剪贴板图片超时" : "❌ 无法启动剪贴板图片助手");
+                }
+                return;
+            }
+            if (outcome === "success") {
+                var path = output.trim();
                 root.fallbackTarget = null;
                 if (!path) {
                     root.showToast("❌ 未取得剪贴板图片路径");
@@ -147,21 +140,9 @@ Item {
             }
 
             root.fallbackTarget = null;
-            var detail = captureStderr.text.trim();
+            var detail = error.trim();
             root.showToast("❌ " + (detail ? detail.split("\n")[0] : "读取剪贴板图片失败"));
         }
     }
 
-    ProcessGuard {
-        process: captureProc
-        onTimeout: {
-            captureProc.timedOut = true;
-            startGuard.stop();
-            if (Quickshell.clipboardText !== "") root.fallbackToTextPaste();
-            else {
-                root.fallbackTarget = null;
-                root.showToast("❌ 读取剪贴板图片超时");
-            }
-        }
-    }
 }

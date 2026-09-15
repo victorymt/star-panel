@@ -24,6 +24,12 @@ Popup {
     property bool todoDescriptionPreview: false
     property bool ideaContentPreview: false
     property bool logContentPreview: false
+    property int session: 0
+    property bool loadQueued: false
+    property bool loaded: false
+    property bool saving: false
+    property int commandTimeoutMs: 15000
+    readonly property bool attachmentBusy: clipboardImagePaste.busy
 
     onPriorityValueChanged: markDirty()
 
@@ -50,7 +56,12 @@ Popup {
     // 关闭后把焦点还给所属列表，保证 j/k/e 等继续可用
     onClosed: {
         if (discardPopup.visible) discardPopup.close();
-        if (!saveProc.running) clipboardImagePaste.cleanupAll();
+        root.session++;
+        root.loadQueued = false;
+        root.loaded = false;
+        loadProc.cancel();
+        clipboardImagePaste.cancel();
+        if (!root.saving) clipboardImagePaste.cleanupAll();
         root.dirty = false;
         root.hydrating = false;
         if (parent && parent.focusList) parent.focusList();
@@ -67,12 +78,24 @@ Popup {
         id: clipboardImagePaste
         toastTarget: panel
         onImageCaptured: function(path) {
-            logImagesText.text = clipboardImagePaste.appendPath(logImagesText.text, path);
+            if (root.visible && !root.saving)
+                logImagesText.text = clipboardImagePaste.appendPath(logImagesText.text, path);
+            else clipboardImagePaste.cleanupPath(path);
         }
     }
 
     function openEdit(t, id) {
+        if (root.saving) return;
+        if (root.visible && root.dirty) {
+            root.requestClose();
+            return;
+        }
+        root.session++;
+        root.loadQueued = false;
+        loadProc.cancel();
+        clipboardImagePaste.cancel();
         clipboardImagePaste.cleanupAll();
+        root.hydrating = true;
         root.dirty = false;
         root.type = t;
         root.itemId = id;
@@ -83,20 +106,30 @@ Popup {
         root.todoDescriptionPreview = false;
         root.ideaContentPreview = false;
         root.logContentPreview = false;
-        root.startLoad();
         root.open();
+        root.startLoad();
     }
 
     function startLoad() {
-        if (!root.itemId || loadProc.running) return;
+        if (!root.itemId || root.saving || !root.visible) return;
         root.hydrating = true;
+        root.loaded = false;
         root.loadError = "";
         root.loading = true;
-        loadProc.command = StarcatchCommands.showCommand(
-            cfg.starcatchPath, root.type, root.itemId
-        );
-        loadProc.timedOut = false;
-        loadProc.running = true;
+        root.loadQueued = true;
+        drainLoad();
+    }
+
+    function drainLoad() {
+        if (!root.loadQueued || loadProc.busy || !root.visible) return;
+        root.loadQueued = false;
+        loadProc.start(StarcatchCommands.showCommand(cfg.starcatchPath, root.type, root.itemId),
+            { session: root.session, type: root.type, id: root.itemId });
+    }
+
+    function matches(context) {
+        return root.visible && context.session === root.session
+            && context.type === root.type && context.id === root.itemId;
     }
 
     function focusPrimaryField() {
@@ -112,7 +145,7 @@ Popup {
     }
 
     function requestClose() {
-        if (saveProc.running) {
+        if (root.saving) {
             panel.showToast("⏳ 正在保存...");
             return;
         }
@@ -171,7 +204,11 @@ Popup {
 
     // 全字段直传：空串=清空（后端三态）。所有字段显式传，不做 diff。
     function save() {
-        if (!root.itemId) return;
+        if (!root.visible || !root.itemId || !root.loaded || root.loading || root.saving) return;
+        if (clipboardImagePaste.busy) {
+            panel.showToast("⏳ 正在读取剪贴板，请稍后保存");
+            return;
+        }
         var cmd;
         if (root.type === "todo") {
             var title = titleField.text.trim();
@@ -207,36 +244,30 @@ Popup {
                 project: logProjectField.text.trim()
             }, imageArgs);
         }
-        saveProc.pendingReload = root.type;
-        saveProc.command = cmd;
-        saveProc.timedOut = false;
-        saveProc.running = true;
+        root.saving = true;
+        saveProc.start(cmd, { session: root.session, type: root.type, id: root.itemId,
+            paths: clipboardImagePaste.ownedPaths.slice() });
     }
 
     // ── 回填 Process ──
-    Process {
+    CommandProcess {
         id: loadProc
-        running: false
-        property bool timedOut: false
-        stdout: StdioCollector { id: loadStdout }
-        stderr: StdioCollector { id: loadStderr }
-        onExited: function(exitCode, exitStatus) {
-            var timedOut = loadProc.timedOut;
-            loadProc.timedOut = false;
+        timeoutMs: root.commandTimeoutMs
+        onFinished: function(context, exitCode, output, error, outcome) {
+            if (!root.matches(context)) {
+                root.drainLoad();
+                return;
+            }
             root.loading = false;
-
-            if (timedOut) {
+            root.hydrating = false;
+            if (outcome !== "success") {
+                var detail = error.trim();
+                root.loadError = outcome === "timeout" ? "加载超时，请重试"
+                    : outcome === "startFailed" ? "无法启动 Starcatch，请检查可执行文件路径"
+                    : "加载失败" + (detail ? "：" + detail.split("\n")[0] : "（退出码 " + exitCode + "）");
                 return;
             }
-
-            if (exitCode !== 0) {
-                root.hydrating = false;
-                var detail = loadStderr.text.trim();
-                root.loadError = "加载失败" + (detail ? "：" + detail.split("\n")[0] : "（退出码 " + exitCode + "）");
-                return;
-            }
-
-            var txt = loadStdout.text.trim();
+            var txt = output.trim();
             if (!txt) {
                 root.hydrating = false;
                 root.loadError = "加载失败：未取到数据";
@@ -244,7 +275,11 @@ Popup {
             }
 
             try {
-                root.fillForm(JSON.parse(txt));
+                var data = JSON.parse(txt);
+                if (!data || String(data.id) !== String(context.id))
+                    throw new Error("返回的条目 ID 不匹配");
+                root.fillForm(data);
+                root.loaded = true;
                 root.loadError = "";
             } catch (e) {
                 root.hydrating = false;
@@ -254,50 +289,29 @@ Popup {
     }
 
     // ── 保存 Process ──
-    Process {
+    CommandProcess {
         id: saveProc
-        running: false
-        property string pendingReload: ""
-        property bool timedOut: false
-        stdout: StdioCollector {}
-        stderr: StdioCollector { id: saveStderr }
-        onExited: function(exitCode, exitStatus) {
-            var timedOut = saveProc.timedOut;
-            saveProc.timedOut = false;
-            var t = saveProc.pendingReload;
-            saveProc.pendingReload = "";
-            if (timedOut) {
+        timeoutMs: root.commandTimeoutMs
+        onFinished: function(context, exitCode, output, error, outcome) {
+            root.saving = false;
+            if (!root.matches(context)) {
+                if (outcome === "success") clipboardImagePaste.cleanupPaths(context.paths);
+                if (outcome === "success" || outcome === "timeout") panel.reloadData(context.type);
                 return;
             }
-            if (exitCode !== 0) {
-                var detail = saveStderr.text.trim();
-                panel.showToast("❌ 保存失败" + (detail ? "：" + detail.split("\n")[0] : "（退出码 " + exitCode + "）"));
+            if (outcome !== "success") {
+                var detail = error.trim();
+                panel.showToast(outcome === "timeout" ? "⚠️ 保存结果未确认，请刷新列表核对后再试"
+                    : outcome === "startFailed" ? "❌ 无法启动 Starcatch，请检查可执行文件路径"
+                    : "❌ 保存失败" + (detail ? "：" + detail.split("\n")[0] : "（退出码 " + exitCode + "）"));
+                if (outcome === "timeout") panel.reloadData(context.type);
                 return;
             }
-
             panel.showToast("✅ 已更新");
             root.dirty = false;
-            clipboardImagePaste.cleanupAll();
+            clipboardImagePaste.cleanupPaths(context.paths);
             root.close();
-            if (t) panel.reloadData(t);
-        }
-    }
-
-    ProcessGuard {
-        process: loadProc
-        onTimeout: {
-            loadProc.timedOut = true;
-            root.loading = false;
-            root.hydrating = false;
-            root.loadError = "加载超时，请检查 Starcatch 是否运行";
-        }
-    }
-
-    ProcessGuard {
-        process: saveProc
-        onTimeout: {
-            saveProc.timedOut = true;
-            panel.showToast("❌ 保存超时，请检查 Starcatch 是否运行");
+            panel.reloadData(context.type);
         }
     }
 
@@ -308,7 +322,7 @@ Popup {
         // Escape 关闭；Ctrl+Enter 保存（单行 TextField 不消费则传播至此）
         Keys.onPressed: function(event) {
             if (event.key === Qt.Key_Escape) {
-                if (saveProc.running) {
+                if (root.saving) {
                     panel.showToast("⏳ 正在保存...");
                     event.accepted = true;
                     return;
@@ -340,7 +354,7 @@ Popup {
 
             Button {
                 flat: true
-                enabled: !saveProc.running
+                enabled: !root.saving
                 onClicked: root.requestClose()
                 contentItem: Text {
                     text: "✕"
@@ -373,6 +387,7 @@ Popup {
 
             ColumnLayout {
                 id: editBodyColumn
+                enabled: !root.saving
                 width: editScroll.availableWidth
                 spacing: 10
 
@@ -427,6 +442,7 @@ Popup {
             Text { text: "标题"; color: theme.subtext1; font.pixelSize: cfg.fontTiny; Layout.fillWidth: true }
             TextField {
                 id: titleField
+                objectName: "editTitle"
                 onTextChanged: root.markDirty()
                 onAccepted: root.save()
                 Layout.fillWidth: true
@@ -849,6 +865,7 @@ Popup {
 
                 TextArea {
                     id: logContentField
+                    objectName: "editLogContent"
                     onTextChanged: root.markDirty()
                     width: logContentScroll.availableWidth
                     color: theme.text
@@ -982,6 +999,7 @@ Popup {
 
                 TextArea {
                     id: logImagesText
+                    objectName: "editImages"
                     onTextChanged: root.markDirty()
                     width: logImagesScroll.availableWidth
                     color: theme.text
@@ -1016,9 +1034,9 @@ Popup {
                 Layout.fillWidth: true
                 Layout.preferredHeight: cfg.controlHeight
                 flat: true
-                enabled: !saveProc.running
+                enabled: root.loaded && !root.saving && !root.attachmentBusy
                 contentItem: Text {
-                    text: saveProc.running ? "保存中…" : "💾 保存 (Ctrl+Enter)"
+                    text: root.saving ? "保存中…" : "保存"
                     color: theme.crust
                     font.pixelSize: cfg.fontSmall
                     font.bold: true
@@ -1040,7 +1058,7 @@ Popup {
                 Layout.preferredWidth: 96
                 Layout.preferredHeight: cfg.controlHeight
                 flat: true
-                enabled: !saveProc.running
+                enabled: !root.saving
                 contentItem: Text {
                     text: "取消"
                     color: theme.subtext1

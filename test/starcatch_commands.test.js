@@ -24,12 +24,30 @@ test("list commands use the configured executable", () => {
   assert.deepStrictEqual(commands.listCommand(executable, "idea", 7), [
     executable, "--json", "idea", "list", "-d", "7"
   ]);
+  assert.deepStrictEqual(commands.listCommand(executable, "idea", 0), [
+    executable, "export", "--format", "json"
+  ]);
+  assert.deepStrictEqual(commands.listCommand(executable, "idea", 30), [
+    executable, "--json", "idea", "list", "-d", "30"
+  ]);
   assert.deepStrictEqual(commands.listCommand(executable, "log", 30), [
     executable, "--json", "log", "list", "-d", "30"
   ]);
   assert.deepStrictEqual(commands.listCommand(executable, "log", 0), [
     executable, "--json", "log", "list", "--all"
   ]);
+});
+
+test("idea history extracts only the ideas array and rejects invalid exports", () => {
+  const mapper = require("../src/EntryMapper.js");
+  const ideas = [{ id: "old", title: "Older idea" }];
+  assert.deepStrictEqual(mapper.parseIdeaListJson(JSON.stringify({
+    todos: [{ id: "todo" }], ideas, logs: []
+  }), 0), ideas);
+  assert.deepStrictEqual(mapper.parseIdeaListJson(JSON.stringify(ideas), 30), ideas);
+  for (const invalid of ["{}", "null", "[]", '{"ideas":null}', "invalid"]) {
+    assert.throws(() => mapper.parseIdeaListJson(invalid, 0));
+  }
 });
 
 test("empty executable falls back to starcatch", () => {

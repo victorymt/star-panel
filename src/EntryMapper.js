@@ -10,6 +10,13 @@ function parseListJson(text) {
     return value;
 }
 
+function parseIdeaListJson(text, days) {
+    if (days !== 0) return parseListJson(text);
+    var value = JSON.parse((text || "").trim());
+    if (!value || !Array.isArray(value.ideas)) throw new Error("expected ideas array in export");
+    return value.ideas;
+}
+
 function formatDate(iso) {
     if (!iso) return "";
     var parts = iso.split("T");
@@ -81,6 +88,7 @@ if (typeof module !== "undefined") {
     module.exports = {
         parseJson: parseJson,
         parseListJson: parseListJson,
+        parseIdeaListJson: parseIdeaListJson,
         formatDate: formatDate,
         normalizeTodoProject: normalizeTodoProject,
         mapTodos: mapTodos,

@@ -11,6 +11,11 @@ Item {
 
     property string starcatchPath: "starcatch"
     property int logFilterDays: 3
+    property int ideaFilterDays: 7
+    property int ideasLoadedDays: -1
+    property int ideaRevision: 0
+    property bool ready: false
+    property int commandTimeoutMs: 15000
     property int activeTabIndex: 0
     property bool panelVisible: false
 
@@ -23,21 +28,22 @@ Item {
     property bool logLoading: false
     property int pendingCount: 0
     property string queuedReloadType: ""
-    property string timeoutReloadType: ""
-    property bool abortingFetch: false
     // 三个独立 error 属性，避免并行 Process 互相覆盖；
     // 聚合 error 只读属性供 UI 显示（优先 todo → idea → log）。
     property string todoError: ""
     property string ideaError: ""
     property string logError: ""
-    property string timeoutError: ""
-    readonly property string error: todoError || ideaError || logError || timeoutError
-    readonly property string activeError: timeoutError || (root.activeTabIndex === 0 ? todoError
-        : root.activeTabIndex === 1 ? ideaError : logError)
-    readonly property string activeReloadType: timeoutError !== "" && timeoutReloadType !== ""
-        ? timeoutReloadType
-        : root.activeTabIndex === 0 ? "todo"
+    readonly property string error: todoError || ideaError || logError
+    readonly property string activeError: root.activeTabIndex === 0 ? todoError
+        : root.activeTabIndex === 1 ? ideaError : logError
+    readonly property string activeReloadType: root.activeTabIndex === 0 ? "todo"
             : root.activeTabIndex === 1 ? "idea" : "log"
+
+    Component.onCompleted: ready = true
+    onIdeaFilterDaysChanged: {
+        ideaRevision++;
+        if (ready) reload("idea");
+    }
 
     function normalizeLogFilterDays(value) {
         var days = Number(value);
@@ -55,9 +61,6 @@ Item {
 
     function startReload(type) {
         loading = true;
-        timeoutError = "";
-        timeoutReloadType = type;
-        abortingFetch = false;
         pendingCount = 0;
         todoLoading = false;
         ideaLoading = false;
@@ -81,12 +84,7 @@ Item {
             fetchLogs();
         }
 
-        if (pendingCount > 0) {
-            fetchTimeout.restart();
-        } else {
-            loading = false;
-            fetchTimeout.stop();
-        }
+        if (pendingCount === 0) loading = false;
     }
 
     function normalizeReloadType(type) {
@@ -113,19 +111,21 @@ Item {
     function fetchTodos() {
         pendingCount++;
         todoLoading = true;
-        todoProcess.running = true;
+        todoProcess.start(StarcatchCommands.listCommand(root.starcatchPath, "todo"), { type: "todo" });
     }
 
     function fetchIdeas() {
         pendingCount++;
         ideaLoading = true;
-        ideaProcess.running = true;
+        ideaProcess.start(StarcatchCommands.listCommand(root.starcatchPath, "idea", root.ideaFilterDays),
+            { type: "idea", days: root.ideaFilterDays, revision: root.ideaRevision });
     }
 
     function fetchLogs() {
         pendingCount++;
         logLoading = true;
-        logProcess.running = true;
+        logProcess.start(StarcatchCommands.listCommand(root.starcatchPath, "log",
+            root.normalizeLogFilterDays(root.logFilterDays)), { type: "log" });
     }
 
     function firstLine(text) {
@@ -172,34 +172,39 @@ Item {
         else if (type === "log") logLoading = value;
     }
 
-    function handleFetchDone(type, exitCode, stdoutText, stderrText) {
+    function handleFetchDone(context, exitCode, stdoutText, stderrText, outcome) {
+        var type = context.type;
         setTypeLoading(type, false);
-
-        if (abortingFetch) {
-            // Ignore output from the timed-out batch; only settle its counters.
+        if (type === "idea" && context.revision !== root.ideaRevision) {
             checkDone();
             return;
         }
 
         var out = (stdoutText || "").trim();
 
-        if (exitCode !== 0) {
-            setFetchError(type, failureMessage(type, exitCode, stderrText));
+        if (outcome !== "success") {
+            var message = outcome === "timeout" ? "数据获取超时，请重试"
+                : outcome === "startFailed" ? "无法启动 Starcatch，请检查可执行文件路径"
+                : failureMessage(type, exitCode, stderrText);
+            setFetchError(type, message + "（保留上次列表）");
             checkDone();
             return;
         }
 
         if (!out) {
             setFetchError(type, emptyMessage(type));
-            setFetchItems(type, []);
             checkDone();
             return;
         }
 
         try {
-            var raw = EntryMapper.parseListJson(out);
+            var raw = type === "idea" ? EntryMapper.parseIdeaListJson(out, context.days)
+                : EntryMapper.parseListJson(out);
             if (type === "todo") setFetchItems(type, EntryMapper.mapTodos(raw));
-            else if (type === "idea") setFetchItems(type, EntryMapper.mapIdeas(raw));
+            else if (type === "idea") {
+                setFetchItems(type, EntryMapper.mapIdeas(raw));
+                root.ideasLoadedDays = context.days;
+            }
             else setFetchItems(type, EntryMapper.mapLogs(raw));
             setFetchError(type, "");
         } catch (e) {
@@ -209,40 +214,27 @@ Item {
         checkDone();
     }
 
-    Process {
+    CommandProcess {
         id: todoProcess
-        command: StarcatchCommands.listCommand(root.starcatchPath, "todo")
-        running: false
-        stdout: StdioCollector { id: todoStdout }
-        stderr: StdioCollector { id: todoStderr }
-        onExited: function(exitCode, exitStatus) {
-            root.handleFetchDone("todo", exitCode, todoStdout.text, todoStderr.text);
+        timeoutMs: root.commandTimeoutMs
+        onFinished: function(context, exitCode, output, error, outcome) {
+            root.handleFetchDone(context, exitCode, output, error, outcome);
         }
     }
 
-    Process {
+    CommandProcess {
         id: ideaProcess
-        command: StarcatchCommands.listCommand(root.starcatchPath, "idea", 7)
-        running: false
-        stdout: StdioCollector { id: ideaStdout }
-        stderr: StdioCollector { id: ideaStderr }
-        onExited: function(exitCode, exitStatus) {
-            root.handleFetchDone("idea", exitCode, ideaStdout.text, ideaStderr.text);
+        timeoutMs: root.commandTimeoutMs
+        onFinished: function(context, exitCode, output, error, outcome) {
+            root.handleFetchDone(context, exitCode, output, error, outcome);
         }
     }
 
-    Process {
+    CommandProcess {
         id: logProcess
-        command: StarcatchCommands.listCommand(
-            root.starcatchPath,
-            "log",
-            root.normalizeLogFilterDays(root.logFilterDays)
-        )
-        running: false
-        stdout: StdioCollector { id: logStdout }
-        stderr: StdioCollector { id: logStderr }
-        onExited: function(exitCode, exitStatus) {
-            root.handleFetchDone("log", exitCode, logStdout.text, logStderr.text);
+        timeoutMs: root.commandTimeoutMs
+        onFinished: function(context, exitCode, output, error, outcome) {
+            root.handleFetchDone(context, exitCode, output, error, outcome);
         }
     }
 
@@ -251,33 +243,7 @@ Item {
         if (pendingCount <= 0) {
             pendingCount = 0;
             loading = false;
-            fetchTimeout.stop();
-            abortingFetch = false;
             drainQueuedReload();
-        }
-    }
-
-    Timer {
-        id: fetchTimeout
-        interval: 15000
-        repeat: false
-        onTriggered: {
-            if (root.loading) {
-                // Snapshot the old batch before stopping it. An exit callback may
-                // synchronously drain a queued reload and start a new process.
-                var stopTodo = todoProcess.running;
-                var stopIdea = ideaProcess.running;
-                var stopLog = logProcess.running;
-                root.loading = false;
-                root.abortingFetch = true;
-                root.todoLoading = false;
-                root.ideaLoading = false;
-                root.logLoading = false;
-                root.timeoutError = "数据获取超时，请检查 Starcatch 是否运行";
-                if (stopTodo) todoProcess.running = false;
-                if (stopIdea) ideaProcess.running = false;
-                if (stopLog) logProcess.running = false;
-            }
         }
     }
 

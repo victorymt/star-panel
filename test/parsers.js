@@ -85,42 +85,8 @@ function firstLine(text) {
   return trimmed ? trimmed.split("\n")[0] : "";
 }
 
-function listLabel(type) {
-  if (type === "todo") return "待办";
-  if (type === "idea") return "灵感";
-  return "日志";
-}
-
 function parseListJson(text) {
   return EntryMapper.parseListJson(text);
-}
-
-function listFetchResult(type, exitCode, stdoutText, stderrText) {
-  var label = listLabel(type);
-  var out = (stdoutText || "").trim();
-
-  if (exitCode !== 0) {
-    var detail = firstLine(stderrText);
-    return {
-      ok: false,
-      items: null,
-      error: label + "获取失败" + (detail ? "：" + detail : "（退出码 " + exitCode + "）")
-    };
-  }
-
-  if (!out) {
-    return {
-      ok: true,
-      items: [],
-      error: label + "数据为空，请确认 Starcatch 可用"
-    };
-  }
-
-  try {
-    return { ok: true, items: parseListJson(out), error: "" };
-  } catch (e) {
-    return { ok: false, items: null, error: label + "解析失败：" + e.message };
-  }
 }
 
 function normalizeReloadType(type) {
@@ -131,11 +97,6 @@ function mergeQueuedReload(current, next) {
   var normalized = normalizeReloadType(next);
   if (!current) return normalized;
   return current === normalized ? current : "all";
-}
-
-function retryReloadType(timeoutError, timeoutReloadType, activeType) {
-  if (timeoutError && timeoutReloadType) return normalizeReloadType(timeoutReloadType);
-  return normalizeReloadType(activeType);
 }
 
 function deleteCommandDecision(armedType, armedId, currentType, currentId) {
@@ -150,48 +111,11 @@ function deleteCommandDecision(armedType, armedId, currentType, currentId) {
   return { action: "arm", type: type, id: id };
 }
 
-function completionDecision(exitCode, pendingReload) {
-  return {
-    close: exitCode === 0,
-    reloadType: exitCode === 0 ? (pendingReload || "") : ""
-  };
-}
-
-function pipeCompletionDecision(exitCode, pendingType, pendingText) {
-  return {
-    restoreText: exitCode === 0 ? "" : (pendingText || ""),
-    reloadType: exitCode === 0 ? (pendingType || "") : "",
-    clearPending: true
-  };
-}
-
 function deleteCompletionDecision(exitCode, pendingType, hasSuccessCallback) {
   return {
     callSuccess: exitCode === 0 && !!hasSuccessCallback,
     reloadType: exitCode === 0 ? (pendingType || "") : ""
   };
-}
-
-function editLoadResult(exitCode, stdoutText, stderrText) {
-  if (exitCode !== 0) {
-    var detail = firstLine(stderrText);
-    return {
-      ok: false,
-      data: null,
-      error: "加载失败" + (detail ? "：" + detail : "（退出码 " + exitCode + "）")
-    };
-  }
-
-  var out = (stdoutText || "").trim();
-  if (!out) {
-    return { ok: false, data: null, error: "加载失败：未取到数据" };
-  }
-
-  try {
-    return { ok: true, data: JSON.parse(out), error: "" };
-  } catch (e) {
-    return { ok: false, data: null, error: "解析失败：" + e.message };
-  }
 }
 
 function commandAction(name, currentTab) {
@@ -317,15 +241,10 @@ module.exports = {
   editLogImageArgs,
   firstLine,
   parseListJson,
-  listFetchResult,
   normalizeReloadType,
   mergeQueuedReload,
-  retryReloadType,
   deleteCommandDecision,
-  completionDecision,
-  pipeCompletionDecision,
   deleteCompletionDecision,
-  editLoadResult,
   commandAction,
   normalModeAction,
   todoShortcutAction,
