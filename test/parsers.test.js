@@ -45,8 +45,20 @@ test("empty string → empty array", () => assert.deepStrictEqual(parseJson(""),
 test("whitespace → empty array", () => assert.deepStrictEqual(parseJson("  "), []));
 
 // ── formatDate ──
-test("standard ISO", () => assert.strictEqual(formatDate("2024-06-27T14:30:00Z"), "06-27 14:30"));
-test("single-digit month", () => assert.strictEqual(formatDate("2024-01-05T09:05:00"), "01-05 09:05"));
+function expectedLocalDate(iso) {
+  const normalized = iso.replace(/(\.\d{3})\d+(?=(Z|[+-]\d{2}:?\d{2})$)/, "$1");
+  const d = new Date(normalized);
+  const pad = n => String(n).padStart(2, "0");
+  return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+test("standard ISO with Z converts to local time", () => {
+  const iso = "2024-06-27T14:30:00.123456Z";
+  assert.strictEqual(formatDate(iso), expectedLocalDate(iso));
+});
+test("ISO without timezone keeps wall-clock digits", () => {
+  assert.strictEqual(formatDate("2024-01-05T09:05:00"), "01-05 09:05");
+});
 test("midnight", () => assert.strictEqual(formatDate("2024-12-01T00:00:00"), "12-01 00:00"));
 test("no T separator → full string", () => assert.strictEqual(formatDate("nodatetime"), "nodatetime"));
 test("empty string", () => assert.strictEqual(formatDate(""), ""));
@@ -151,9 +163,9 @@ test("parseIdeas with source", () => {
   assert.strictEqual(ideas[0].title, "Great idea");
   assert.strictEqual(ideas[0].content, "Details");
   assert.strictEqual(ideas[0].source, "chat");
-  assert.strictEqual(ideas[0].time, "06-27 14:30");
+  assert.strictEqual(ideas[0].time, expectedLocalDate("2024-06-27T14:30:00Z"));
   assert.deepStrictEqual(ideas[0].tags, ["tech"]);
-  assert.strictEqual(ideas[1].content, "06-26 10:00", "no source → subtitle is just time");
+  assert.strictEqual(ideas[1].content, expectedLocalDate("2024-06-26T10:00:00Z"), "no source → subtitle is just time");
   assert.strictEqual(ideas[1].source, "?");
 });
 
@@ -167,10 +179,10 @@ test("parseLogs with mood", () => {
   assert.strictEqual(logs.length, 2);
   assert.strictEqual(logs[0].id, "1");
   assert.strictEqual(logs[0].content, "Today was good");
-  assert.strictEqual(logs[0].title, "06-27 20:00 · 😊");
+  assert.strictEqual(logs[0].title, expectedLocalDate("2024-06-27T20:00:00Z") + " · 😊");
   assert.deepStrictEqual(logs[0].tags, ["life"]);
   assert.deepStrictEqual(logs[0].images, ["/tmp/starcatch/image-cache/a.png"]);
-  assert.strictEqual(logs[1].title, "06-26 12:00");
+  assert.strictEqual(logs[1].title, expectedLocalDate("2024-06-26T12:00:00Z"));
   assert.strictEqual(logs[1].tags.length, 0);
   assert.deepStrictEqual(logs[1].images, []);
 });
@@ -411,6 +423,13 @@ test("emacsEditResult kills text", () => {
   assert.deepStrictEqual(emacsEditResult("abc", 1, "K"), { text: "a", cursor: 1 });
   assert.deepStrictEqual(emacsEditResult("ab\ncd", 1, "K"), { text: "a\ncd", cursor: 1 });
   assert.deepStrictEqual(emacsEditResult("abc", 2, "U"), { text: "", cursor: 0 });
+});
+test("emacsEditResult scopes A/E/K/U to current line in multiline text", () => {
+  const sample = "first\nsecond line\nthird";
+  assert.deepStrictEqual(emacsEditResult(sample, 10, "A"), { text: sample, cursor: 6 });
+  assert.deepStrictEqual(emacsEditResult(sample, 10, "E"), { text: sample, cursor: 17 });
+  assert.deepStrictEqual(emacsEditResult(sample, 12, "K"), { text: "first\nsecond\nthird", cursor: 12 });
+  assert.deepStrictEqual(emacsEditResult(sample, 12, "U"), { text: "first\n\nthird", cursor: 6 });
 });
 
 test("normalizeLogFilterDays accepts supported presets", () => {

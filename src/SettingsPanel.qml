@@ -10,7 +10,7 @@ Popup {
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
     dim: true
 
-    implicitWidth: 300
+    implicitWidth: Math.min(parent ? parent.width * 0.94 : 300, 300)
     // 限制最大高度，短屏上"恢复默认/状态栏"按钮仍可达；超出部分用 ScrollView 滚动
     implicitHeight: Math.min(settingsColumn.implicitHeight + padding * 2,
                              parent ? parent.height * 0.8 : 600)
@@ -466,6 +466,7 @@ Popup {
                 cfg.todoFilter = "Pending";
                 cfg.todoProjectFilter = "";
                 cfg.logFilterDays = 3;
+                cfg.ideaFilterDays = 7;
                 cfg.saveSettings();
             }
 

@@ -61,9 +61,9 @@ PanelWindow {
         else if (todoList.editPopupControl.visible)   todoList.editPopupControl.handleEscape();
         else if (ideaList.editPopupControl.visible)   ideaList.editPopupControl.handleEscape();
         else if (logList.editPopupControl.visible)    logList.editPopupControl.handleEscape();
-        else if (todoList.detailPopupControl.visible) todoList.detailPopupControl.close();
-        else if (ideaList.detailPopupControl.visible) ideaList.detailPopupControl.close();
-        else if (logList.detailPopupControl.visible)  logList.detailPopupControl.close();
+        else if (todoList.detailPopupControl.visible) todoList.detailPopupControl.handleEscape();
+        else if (ideaList.detailPopupControl.visible) ideaList.detailPopupControl.handleEscape();
+        else if (logList.detailPopupControl.visible)  logList.detailPopupControl.handleEscape();
         else                                   panelVisible = false;
     }
 
@@ -141,7 +141,6 @@ PanelWindow {
             list.currentItemId = "";
             list.lastIndex = deletedIndex;
         });
-        showToast("🗑️ 删除中...");
     }
 
     // ── 复制到剪切板（vim y / :y） ──
@@ -196,7 +195,14 @@ PanelWindow {
         if (!(event.modifiers & Qt.ControlModifier)) return false;
         var edit = EditorKeys.apply(field.text, field.cursorPosition, event.key);
         if (!edit.handled) return false;
-        field.text = edit.text;
+        if (edit.text !== field.text) {
+            if (typeof field.remove === "function"
+                    && edit.removeStart !== undefined && edit.removeEnd !== undefined) {
+                field.remove(edit.removeStart, edit.removeEnd);
+            } else {
+                field.text = edit.text;
+            }
+        }
         field.cursorPosition = edit.cursor;
         event.accepted = true;
         return true;
@@ -214,13 +220,14 @@ PanelWindow {
 
     // ── 删除项（vim dd 用） ──
     function deleteItem(type, id, onSuccess) {
-        if (!id) { showToast("⚠️ 该项没有 id，无法删除"); return; }
-        if (deleteProc.running) { showToast("⏳ 删除中..."); return; }
-        deleteProc.pendingType = type;
-        deleteProc.onSuccess = onSuccess || null;
-        deleteProc.command = StarcatchCommands.deleteCommand(cfg.starcatchPath, type, id);
-        deleteProc.timedOut = false;
-        deleteProc.running = true;
+        if (!id) { showToast("⚠️ 该项没有 id，无法删除"); return false; }
+        if (deleteProc.busy) { showToast("⏳ 删除中..."); return false; }
+        var started = deleteProc.start(
+            StarcatchCommands.deleteCommand(cfg.starcatchPath, type, id),
+            { type: type, onSuccess: onSuccess || null }
+        );
+        if (started) showToast("🗑️ 删除中...");
+        return started;
     }
 
     // ── 相对日期转换（供子组件调用） ──
@@ -703,43 +710,27 @@ PanelWindow {
         onTriggered: panel.resetCommandDeleteConfirmation()
     }
 
-    Process {
+    CommandProcess {
         id: deleteProc
-        running: false
-        property string pendingType: ""
-        property var onSuccess: null
-        property bool timedOut: false
-        stdout: StdioCollector {}
-        stderr: StdioCollector { id: deleteStderr }
-        onExited: function(exitCode, exitStatus) {
-            var timedOut = deleteProc.timedOut;
-            deleteProc.timedOut = false;
-            var t = pendingType;
-            var cb = onSuccess;
-            pendingType = "";
-            onSuccess = null;
-
-            if (timedOut) {
+        onFinished: function(context, exitCode, output, error, outcome) {
+            if (outcome === "timeout") {
+                showToast("⚠️ 删除结果未确认，请刷新列表核对");
+                if (context.type) reloadData(context.type);
                 return;
             }
-
-            if (exitCode !== 0) {
-                var detail = deleteStderr.text.trim();
+            if (outcome === "startFailed") {
+                showToast("❌ 无法启动 Starcatch，请检查可执行文件路径");
+                return;
+            }
+            if (outcome !== "success") {
+                var detail = error.trim();
                 showToast("❌ 删除失败" + (detail ? "：" + detail.split("\n")[0] : "（退出码 " + exitCode + "）"));
                 return;
             }
 
             showToast("🗑️  已删除");
-            if (typeof cb === "function") cb();
-            if (t) reloadData(t);
-        }
-    }
-
-    ProcessGuard {
-        process: deleteProc
-        onTimeout: {
-            deleteProc.timedOut = true;
-            showToast("❌ 删除超时，请检查 Starcatch 是否运行");
+            if (typeof context.onSuccess === "function") context.onSuccess();
+            if (context.type) reloadData(context.type);
         }
     }
 

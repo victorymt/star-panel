@@ -17,9 +17,23 @@ function parseIdeaListJson(text, days) {
     return value.ideas;
 }
 
+function pad2(n) {
+    return n < 10 ? "0" + n : String(n);
+}
+
 function formatDate(iso) {
     if (!iso) return "";
-    var parts = iso.split("T");
+    var raw = String(iso).trim();
+    if (!raw) return "";
+    if (/T.*(Z|[+-]\d{2}:?\d{2})$/.test(raw)) {
+        var normalized = raw.replace(/(\.\d{3})\d+(?=(Z|[+-]\d{2}:?\d{2})$)/, "$1");
+        var d = new Date(normalized);
+        if (!isNaN(d.getTime())) {
+            return pad2(d.getMonth() + 1) + "-" + pad2(d.getDate())
+                + " " + pad2(d.getHours()) + ":" + pad2(d.getMinutes());
+        }
+    }
+    var parts = raw.split("T");
     if (parts.length < 2) return parts[0] || "";
     return parts[0].slice(5) + " " + parts[1].slice(0, 5);
 }

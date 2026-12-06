@@ -326,7 +326,8 @@ Item {
                     switch (action.type) {
                     case "close":
                         panel.panelVisible = false;
-                        break;
+                        clearCommandInput(false);
+                        return;
                     case "reload":
                         panel.reloadData();
                         panel.showToast("🔄 刷新中...");
@@ -341,10 +342,12 @@ Item {
                         break;
                     case "open":
                         panel.openCurrentItem();
-                        break;
+                        clearCommandInput(false);
+                        return;
                     case "edit":
                         panel.editCurrentItem();
-                        break;
+                        clearCommandInput(false);
+                        return;
                     case "delete":
                         panel.deleteCurrentItem();
                         break;

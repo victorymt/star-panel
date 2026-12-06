@@ -44,8 +44,8 @@ Item {
         settling = true;
         var context = request;
         var result = outcome || (exitCode === 0 && exitStatus === 0 ? "success" : "error");
-        var output = stdout.text;
-        var error = stderr.text;
+        var output = root.started ? stdout.text : "";
+        var error = root.started ? stderr.text : "";
         deadline.stop();
         startCheck.stop();
         stopCheck.stop();

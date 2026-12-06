@@ -42,9 +42,18 @@ function filterCommands(text, commands) {
     var list = commands || allCommands();
     var raw = input.slice(1).split(/\s+/)[0].toLowerCase();
     if (!raw) return list;
-    return list.filter(function(item) {
-        return item.cmd.indexOf(raw, 1) >= 1;
-    });
+    var exactCmd = ":" + raw;
+    var exact = [];
+    var prefix = [];
+    var contains = [];
+    for (var i = 0; i < list.length; i++) {
+        var item = list[i];
+        var pos = item.cmd.indexOf(raw, 1);
+        if (item.cmd === exactCmd) exact.push(item);
+        else if (pos === 1) prefix.push(item);
+        else if (pos > 1) contains.push(item);
+    }
+    return exact.concat(prefix, contains);
 }
 
 function resolve(command) {

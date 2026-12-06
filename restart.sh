@@ -3,7 +3,7 @@
 set -e
 
 echo "🛑 停止 star-panel..."
-STAR_PANEL_PATTERN='^(qs|quickshell)[[:space:]]+-c[[:space:]]+star-panel([[:space:]]|$)'
+STAR_PANEL_PATTERN='^([^[:space:]]*/)?(qs|quickshell)[[:space:]]+-c[[:space:]]+star-panel([[:space:]]|$)'
 STAR_PANEL_PIDS=$(pgrep -f "$STAR_PANEL_PATTERN" || true)
 if [[ -n "$STAR_PANEL_PIDS" ]]; then
   kill $STAR_PANEL_PIDS 2>/dev/null || true

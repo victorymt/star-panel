@@ -25,7 +25,12 @@ Item {
 
     // vim gg/dd/gt 状态机
     property bool _pendingG: false
-    property bool _pendingD: false
+    property string _pendingDeleteId: ""
+
+    function resetPendingDelete() {
+        root._pendingDeleteId = "";
+        dReset.stop();
+    }
 
     // 当前高亮项 id —— 用于 model 替换（改状态/30s 刷新）后还原高亮位置
     property string currentItemId: ""
@@ -150,7 +155,6 @@ Item {
                 root.currentItemId = "";
                 root.lastIndex = deletedIndex;
             });
-            panel.showToast("🗑️ 删除中...");
         } else {
             panel.showToast("⚠️ 该项没有 id，无法删除");
         }
@@ -188,6 +192,7 @@ Item {
 
     function moveByRows(delta) {
         if (listView.model.length === 0) return;
+        root.resetPendingDelete();
         listView.currentIndex = ListNavigation.moveIndex(
             listView.currentIndex, delta, listView.model.length
         );
@@ -214,7 +219,7 @@ Item {
     // gg 第二次 g 的超时（1s 内按第二次 g 才算 gg，对齐 vim 默认 timeoutlen）
     Timer { id: gReset; interval: 1000; onTriggered: root._pendingG = false }
     // dd 第二次 d 的超时（2.5s 内按第二次 d 才算 dd，与 toast 时长对齐）
-    Timer { id: dReset; interval: 2500; onTriggered: root._pendingD = false }
+    Timer { id: dReset; interval: 2500; onTriggered: root._pendingDeleteId = "" }
 
     // 过滤后的列表（状态 + 项目 + 搜索）
     // 项目选项从全部待办动态生成（而不是当前状态筛选结果），这样切换
@@ -289,7 +294,11 @@ Item {
         root.scheduleProjectFilterValidation();
     }
 
+    onSearchTextChanged: root.resetPendingDelete()
+
     onFilterStatusChanged: {
+        root.resetPendingDelete();
+        if (!cfg.settingsLoaded) return;
         if (cfg.todoFilter !== filterStatus) {
             cfg.todoFilter = filterStatus;
             cfg.saveSettings();
@@ -297,6 +306,7 @@ Item {
     }
 
     onFilterProjectChanged: {
+        root.resetPendingDelete();
         if (!cfg.settingsLoaded) return;
         var selected = root.normalizeProjectValue(filterProject);
         if (!root.projectFilterEquals(cfg.todoProjectFilter, selected)) {
@@ -637,7 +647,7 @@ Item {
             if (event.key === Qt.Key_Escape) {
                 // 弹窗可见时关弹窗（焦点没进弹窗的兜底）；否则不消费，交由全局 Shortcut 关面板
                 if (detailPopup.visible) {
-                    detailPopup.close();
+                    detailPopup.handleEscape();
                     event.accepted = true;
                 }
             } else if (event.key === Qt.Key_Q && !event.modifiers) {
@@ -650,7 +660,7 @@ Item {
             } else if (event.key === Qt.Key_L && !event.modifiers) {
                 panel.switchTab(1);
                 event.accepted = true;
-            } else if (event.key === Qt.Key_Colon && !event.modifiers) {
+            } else if (event.key === Qt.Key_Colon && !(event.modifiers & ~Qt.ShiftModifier)) {
                 // : — vim 进命令模式（交给 QuickInput 处理）
                 quickInput.enterCommandMode();
                 event.accepted = true;
@@ -697,6 +707,7 @@ Item {
             } else if (event.key === Qt.Key_G && !(event.modifiers & Qt.ShiftModifier)) {
                 // gg — 跳到顶部（500ms 内按两次 g 才算 gg）
                 if (root._pendingG) {
+                    root.resetPendingDelete();
                     currentIndex = 0;
                     positionViewAtIndex(0, ListView.Beginning);
                     root._trackCurrent();
@@ -710,6 +721,7 @@ Item {
             } else if (event.key === Qt.Key_G && (event.modifiers & Qt.ShiftModifier)) {
                 // G — 跳到底部
                 if (model.length > 0) {
+                    root.resetPendingDelete();
                     currentIndex = model.length - 1;
                     positionViewAtIndex(currentIndex, ListView.End);
                     root._trackCurrent();
@@ -737,14 +749,19 @@ Item {
                 event.accepted = true;
             } else if (event.key === Qt.Key_D && !event.modifiers) {
                 // dd — 删除当前项（2.5s 内按两次 d 确认，与 toast 时长对齐）
-                if (root._pendingD) {
-                    root._pendingD = false;
-                    dReset.stop();
-                    root.deleteCurrentItem();
-                } else if (model.length === 0) {
+                var item = root.currentItem();
+                var id = item && item.id ? String(item.id) : "";
+                if (!item) {
+                    root.resetPendingDelete();
                     panel.showToast("📭 列表为空");
+                } else if (!id) {
+                    root.resetPendingDelete();
+                    panel.showToast("⚠️ 该项没有 id，无法删除");
+                } else if (root._pendingDeleteId === id) {
+                    root.resetPendingDelete();
+                    root.deleteCurrentItem();
                 } else {
-                    root._pendingD = true;
+                    root._pendingDeleteId = id;
                     dReset.restart();
                     panel.showToast("再按 d 确认删除");
                 }

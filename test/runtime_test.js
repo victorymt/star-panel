@@ -28,12 +28,19 @@ try {
     '  rm -f -- "$@"',
     'fi'
   ].join("\n"), { mode: 0o700 });
+  const runtimeDir = path.join(root, "runtime");
+  fs.mkdirSync(runtimeDir, { mode: 0o700 });
   const commandLog = path.join(root, "commands.jsonl");
+  const env = { ...process.env, HOME: root, XDG_CONFIG_HOME: path.join(root, "config"),
+    XDG_CACHE_HOME: path.join(root, "cache"), QT_QPA_PLATFORM: visual ? "wayland" : "offscreen",
+    STARCATCH_BIN: fakeCli, TEST_COMMAND_LOG: commandLog, TEST_ROOT: root,
+    TEST_SCREENSHOTS: screenshotDir };
+  if (!visual) {
+    env.XDG_RUNTIME_DIR = runtimeDir;
+    delete env.WAYLAND_DISPLAY;
+  }
   const result = spawnSync("quickshell", ["-p", path.join(root, "shell.qml")], {
-    env: { ...process.env, HOME: root, XDG_CONFIG_HOME: path.join(root, "config"),
-      XDG_CACHE_HOME: path.join(root, "cache"), QT_QPA_PLATFORM: visual ? "wayland" : "offscreen",
-      STARCATCH_BIN: fakeCli, TEST_COMMAND_LOG: commandLog, TEST_ROOT: root,
-      TEST_SCREENSHOTS: screenshotDir },
+    env,
     encoding: "utf8", timeout: 45000
   });
   process.stdout.write(result.stdout || "");

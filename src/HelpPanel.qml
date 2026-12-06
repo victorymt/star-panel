@@ -11,7 +11,7 @@ Popup {
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
     dim: true
 
-    implicitWidth: 340
+    implicitWidth: Math.min(parent ? parent.width * 0.94 : 340, 340)
     // 限制最大高度，短屏上仍可滚动查看
     implicitHeight: Math.min(helpColumn.implicitHeight + padding * 2,
                              parent ? parent.height * 0.85 : 700)
@@ -233,7 +233,7 @@ Popup {
                         color: theme.blue
                         font.pixelSize: cfg.fontTiny
                         font.bold: true
-                        Layout.preferredWidth: 200
+                        Layout.preferredWidth: Math.min(180, Math.floor(helpColumn.width * 0.6))
                         Layout.alignment: Qt.AlignVCenter
                         wrapMode: Text.WrapAnywhere
                     }

@@ -29,11 +29,15 @@ test("command filtering preserves fuzzy matching", () => {
   const commands = router.allCommands();
   assert.deepStrictEqual(
     router.filterCommands(":a", commands).map(item => item.cmd),
-    [":reload", ":idea", ":yank", ":archive"]
+    [":archive", ":reload", ":idea", ":yank"]
   );
   assert.deepStrictEqual(
     router.filterCommands(":e", commands).map(item => item.cmd),
-    [":reload", ":idea", ":open", ":e", ":edit", ":delete", ":done", ":archive", ":reopen", ":help"]
+    [":e", ":edit", ":reload", ":idea", ":open", ":delete", ":done", ":archive", ":reopen", ":help"]
+  );
+  assert.deepStrictEqual(
+    router.filterCommands(":d", commands).map(item => item.cmd).slice(0, 3),
+    [":d", ":delete", ":done"]
   );
   assert.strictEqual(router.filterCommands(":", commands).length, commands.length);
 });

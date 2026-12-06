@@ -81,10 +81,13 @@ case "$mode" in
             exit 127
         fi
 
-        offered_types=$(wl-paste --list-types 2>/dev/null) || {
+        if ! offered_types=$(wl-paste --list-types 2>&1); then
+            case "$offered_types" in
+                ""|*"Nothing is copied"*|*"No selection"*) exit 3 ;;
+            esac
             echo "无法读取剪贴板格式" >&2
             exit 4
-        }
+        fi
         mime=$(choose_mime "$offered_types") || exit 3
         extension=$(extension_for_mime "$mime") || exit 3
 

@@ -110,17 +110,22 @@ Item {
             }
             if (outcome === "success") {
                 var path = output.trim();
-                root.fallbackTarget = null;
                 if (!path) {
+                    root.fallbackTarget = null;
                     root.showToast("❌ 未取得剪贴板图片路径");
                     return;
                 }
                 if (!root.acceptImageForRequest) {
                     Quickshell.execDetached([root.helperPath, "cleanup", root.stagingDir, path]);
-                    root.showToast("⚠️ 图片附件仅支持日志");
+                    if (Quickshell.clipboardText !== "") root.fallbackToTextPaste();
+                    else {
+                        root.fallbackTarget = null;
+                        root.showToast("⚠️ 图片附件仅支持日志");
+                    }
                     return;
                 }
 
+                root.fallbackTarget = null;
                 var paths = root.ownedPaths.slice();
                 paths.push(path);
                 root.ownedPaths = paths;

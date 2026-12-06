@@ -19,14 +19,27 @@ ShellRoot {
             property int activeTabIndex: 0
             property string lastToast: ""
             property int reloads: 0
+            property string lastReloadType: ""
+            property var deletedItems: []
+            property int editRequests: 0
             function showToast(message) { lastToast = message; }
-            function reloadData(type) { reloads++; }
+            function reloadData(type) { reloads++; lastReloadType = type || "all"; }
             function handleEmacsEdit(field, event) { return false; }
             function switchToEnglishIme() {}
             function setMainTab(index) { if (!quickInput.busy) activeTabIndex = index; }
-            function focusCurrentList() { forceActiveFocus(); }
+            function focusCurrentList() { ideaList.focusList(); }
             function focusList() { forceActiveFocus(); }
             function getDueDisplay(due) { return due || ""; }
+            function openCurrentItem() { ideaList.openCurrentItem(); }
+            function editCurrentItem() { editRequests++; ideaList.editCurrentItem(); }
+            function deleteCurrentItem() { ideaList.deleteCurrentItem(); }
+            function deleteItem(type, id, onSuccess) {
+                deletedItems = deletedItems.concat([{ type: type, id: String(id) }]);
+                if (typeof onSuccess === "function") onSuccess();
+            }
+            function copyCurrentItem() {}
+            function runCurrentTodoAction(cmd) {}
+            function openHelp() {}
 
             Colors { id: theme }
             Config { id: cfg }
@@ -35,6 +48,7 @@ ShellRoot {
             ReloadCoordinator { id: loader; starcatchPath: cfg.starcatchPath }
             CommandProcess { id: command }
             IdeaList { id: ideaList; width: parent.width; height: 500; visible: false }
+            LogList { id: logList; width: parent.width; height: 500; visible: false }
             ClipboardImagePaste { id: clipboard; toastTarget: panel }
             Component { id: configComponent; Config {} }
 
@@ -46,7 +60,12 @@ ShellRoot {
                 Connections {
                     target: command
                     function onFinished(context, exitCode, output, error, outcome) {
-                        tests.processResults.push({ context: context, outcome: outcome });
+                        tests.processResults.push({
+                            context: context,
+                            output: output,
+                            error: error,
+                            outcome: outcome
+                        });
                     }
                 }
                 onCompletedChanged: {
@@ -63,6 +82,22 @@ ShellRoot {
                     quickInput.commandTimeoutMs = 15000;
                     panel.panelVisible = true;
                     panel.activeTabIndex = 0;
+                    panel.deletedItems = [];
+                    panel.editRequests = 0;
+                    panel.lastReloadType = "";
+                    ideaList.visible = false;
+                    ideaList.items = [];
+                    ideaList.searchText = "";
+                    ideaList.resetPendingDelete();
+                    if (ideaList.detailPopupControl.visible) ideaList.detailPopupControl.close();
+                    if (ideaList.editPopupControl.visible) {
+                        ideaList.editPopupControl.dirty = false;
+                        ideaList.editPopupControl.close();
+                    }
+                    logList.visible = false;
+                    logList.items = [];
+                    logList.resetPendingDelete();
+                    if (logList.detailPopupControl.visible) logList.detailPopupControl.close();
                     field("captureText").text = "";
                     field("captureImages").text = "";
                     wait(50);
@@ -76,17 +111,29 @@ ShellRoot {
                 }
                 function test_process_outcomes() {
                     processResults = [];
-                    verify(command.start(["true"], { id: 1 }));
-                    verify(!command.start(["false"], { id: 2 }));
+                    verify(command.start(["bash", "-c", "echo out1; echo err1 >&2"], { id: 0 }));
                     tryVerify(() => processResults.length === 1);
                     compare(processResults[0].outcome, "success");
-                    verify(command.start(["/missing-star-panel-command"], { id: 3 }));
+                    compare(processResults[0].output.trim(), "out1");
+                    compare(processResults[0].error.trim(), "err1");
+
+                    verify(command.start(["true"], { id: 1 }));
+                    verify(!command.start(["false"], { id: 2 }));
                     tryVerify(() => processResults.length === 2);
-                    compare(processResults[1].outcome, "startFailed");
+                    compare(processResults[1].outcome, "success");
+                    compare(processResults[1].output, "");
+                    compare(processResults[1].error, "");
+
+                    verify(command.start(["/missing-star-panel-command"], { id: 3 }));
+                    tryVerify(() => processResults.length === 3);
+                    compare(processResults[2].outcome, "startFailed");
+                    compare(processResults[2].output, "");
+                    compare(processResults[2].error, "");
+
                     command.timeoutMs = 50;
                     verify(command.start(["sleep", "2"], { id: 4 }));
-                    tryVerify(() => processResults.length === 3);
-                    compare(processResults[2].outcome, "timeout");
+                    tryVerify(() => processResults.length === 4);
+                    compare(processResults[3].outcome, "timeout");
                     tryCompare(command, "busy", false);
                 }
                 function test_edit_cancel_reopen() {
@@ -295,6 +342,90 @@ ShellRoot {
                     const restored = createTemporaryObject(configComponent, panel);
                     tryCompare(restored, "settingsLoaded", true);
                     compare(restored.ideaFilterDays, 0);
+                }
+                function test_command_ed_priority_and_open_focus() {
+                    ideaList.visible = true;
+                    ideaList.items = [
+                        { id: "I1", title: "Idea 1", content: "Body 1", tags: [], time: "01-01", source: "x" },
+                        { id: "I2", title: "Idea 2", content: "Body 2", tags: [], time: "01-02", source: "x" }
+                    ];
+                    wait(50);
+                    const input = field("captureText");
+                    const reloadsBefore = panel.reloads;
+                    input.forceActiveFocus();
+                    input.text = ":";
+                    input.text = ":e";
+                    input.submit();
+                    compare(panel.reloads, reloadsBefore);
+                    compare(panel.editRequests, 1);
+                    tryCompare(ideaList.editPopupControl, "loading", false);
+                    ideaList.editPopupControl.dirty = false;
+                    ideaList.editPopupControl.close();
+                    wait(50);
+
+                    input.forceActiveFocus();
+                    input.text = ":";
+                    input.text = ":d";
+                    input.submit();
+                    compare(panel.reloads, reloadsBefore);
+                    compare(panel.deletedItems.length, 1);
+                    compare(panel.deletedItems[0].id, "I1");
+
+                    input.forceActiveFocus();
+                    input.text = ":";
+                    input.text = ":open";
+                    input.submit();
+                    wait(50);
+                    verify(ideaList.detailPopupControl.visible);
+                    verify(!quickInput.inputActive);
+                    ideaList.detailPopupControl.close();
+                }
+                function test_shift_colon_and_dd_target_binding() {
+                    ideaList.visible = true;
+                    ideaList.items = [
+                        { id: "I1", title: "Idea 1", content: "Body 1", tags: [], time: "01-01", source: "x" },
+                        { id: "I2", title: "Idea 2", content: "Body 2", tags: [], time: "01-02", source: "x" }
+                    ];
+                    wait(50);
+                    ideaList.focusList();
+                    wait(50);
+                    keyClick(Qt.Key_D);
+                    keyClick(Qt.Key_J);
+                    keyClick(Qt.Key_D);
+                    compare(panel.deletedItems.length, 0);
+                    keyClick(Qt.Key_D);
+                    compare(panel.deletedItems.length, 1);
+                    compare(panel.deletedItems[0].id, "I2");
+
+                    keyClick(Qt.Key_Colon, Qt.ShiftModifier);
+                    wait(50);
+                    verify(quickInput.cmdMode);
+                    compare(field("captureText").text, ":");
+                }
+                function test_detail_preview_only_resets_on_escape_and_close() {
+                    logList.visible = true;
+                    logList.items = [
+                        { id: "L2", title: "01-02", content: "Text only", tags: [], images: [], time: "01-02" }
+                    ];
+                    wait(50);
+                    logList.detailPopupControl.openImage(
+                        { id: "L1", title: "01-01", content: "With image", tags: [], images: [""], time: "01-01" },
+                        0
+                    );
+                    wait(50);
+                    verify(logList.detailPopupControl.visible);
+                    verify(logList.detailPopupControl.previewOnly);
+                    logList.detailPopupControl.handleEscape();
+                    tryCompare(logList.detailPopupControl, "visible", false);
+                    compare(logList.detailPopupControl.previewOnly, false);
+
+                    logList.detailPopupControl.type = "log";
+                    logList.detailPopupControl.itemData = logList.items[0];
+                    logList.detailPopupControl.open();
+                    wait(50);
+                    verify(logList.detailPopupControl.visible);
+                    compare(logList.detailPopupControl.previewOnly, false);
+                    verify(logList.detailPopupControl.background.visible);
                 }
             }
         }

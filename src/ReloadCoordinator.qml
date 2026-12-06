@@ -12,6 +12,8 @@ Item {
     property string starcatchPath: "starcatch"
     property int logFilterDays: 3
     property int ideaFilterDays: 7
+    property int logsLoadedDays: -1
+    property int logRevision: 0
     property int ideasLoadedDays: -1
     property int ideaRevision: 0
     property bool ready: false
@@ -40,6 +42,7 @@ Item {
             : root.activeTabIndex === 1 ? "idea" : "log"
 
     Component.onCompleted: ready = true
+    onLogFilterDaysChanged: logRevision++
     onIdeaFilterDaysChanged: {
         ideaRevision++;
         if (ready) reload("idea");
@@ -122,10 +125,11 @@ Item {
     }
 
     function fetchLogs() {
+        var days = root.normalizeLogFilterDays(root.logFilterDays);
         pendingCount++;
         logLoading = true;
-        logProcess.start(StarcatchCommands.listCommand(root.starcatchPath, "log",
-            root.normalizeLogFilterDays(root.logFilterDays)), { type: "log" });
+        logProcess.start(StarcatchCommands.listCommand(root.starcatchPath, "log", days),
+            { type: "log", days: days, revision: root.logRevision });
     }
 
     function firstLine(text) {
@@ -179,6 +183,10 @@ Item {
             checkDone();
             return;
         }
+        if (type === "log" && context.revision !== root.logRevision) {
+            checkDone();
+            return;
+        }
 
         var out = (stdoutText || "").trim();
 
@@ -205,7 +213,10 @@ Item {
                 setFetchItems(type, EntryMapper.mapIdeas(raw));
                 root.ideasLoadedDays = context.days;
             }
-            else setFetchItems(type, EntryMapper.mapLogs(raw));
+            else {
+                setFetchItems(type, EntryMapper.mapLogs(raw));
+                root.logsLoadedDays = context.days;
+            }
             setFetchError(type, "");
         } catch (e) {
             setFetchError(type, parseFailureMessage(type, e));

@@ -70,4 +70,22 @@ else
     [ "$status" -eq 3 ] || fail "text-only clipboard returned $status instead of 3"
 fi
 
+cat > "$FAKE_BIN/wl-paste" <<'EOF'
+#!/usr/bin/env bash
+set -u
+if [ "${1:-}" = "--list-types" ]; then
+    echo "Nothing is copied" >&2
+    exit 1
+fi
+exit 8
+EOF
+chmod +x "$FAKE_BIN/wl-paste"
+
+if PATH="$FAKE_BIN:$PATH" "$HELPER" capture "$STAGING_DIR" >/dev/null 2>&1; then
+    fail "empty clipboard should exit 3 rather than fail"
+else
+    status=$?
+    [ "$status" -eq 3 ] || fail "empty clipboard returned $status instead of 3"
+fi
+
 echo "clipboard_image_test.sh: all tests passed"

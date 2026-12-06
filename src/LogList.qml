@@ -24,8 +24,15 @@ Item {
 
     // vim gg/dd/gt 状态机
     property bool _pendingG: false
-    property bool _pendingD: false
+    property string _pendingDeleteId: ""
     property bool _timeFilterReady: false
+
+    function resetPendingDelete() {
+        root._pendingDeleteId = "";
+        dReset.stop();
+    }
+
+    onSearchTextChanged: root.resetPendingDelete()
 
     // 当前高亮项 id —— 用于 model 替换后还原高亮位置
     property string currentItemId: ""
@@ -47,6 +54,7 @@ Item {
         if (!item) { panel.showToast("📭 列表为空"); return; }
         detailPopup.type = "log";
         detailPopup.itemData = item;
+        detailPopup.previewOnly = false;
         detailPopup.open();
     }
 
@@ -65,7 +73,6 @@ Item {
                 root.currentItemId = "";
                 root.lastIndex = deletedIndex;
             });
-            panel.showToast("🗑️ 删除中...");
         } else {
             panel.showToast("⚠️ 该项没有 id，无法删除");
         }
@@ -79,6 +86,7 @@ Item {
 
     function moveByRows(delta) {
         if (listView.model.length === 0) return;
+        root.resetPendingDelete();
         listView.currentIndex = ListNavigation.moveIndex(
             listView.currentIndex, delta, listView.model.length
         );
@@ -112,23 +120,25 @@ Item {
     // gg 第二次 g 的超时（1s 内按第二次 g 才算 gg，对齐 vim 默认 timeoutlen）
     Timer { id: gReset; interval: 1000; onTriggered: root._pendingG = false }
     // dd 第二次 d 的超时（2.5s 内按第二次 d 才算 dd，与 toast 时长对齐）
-    Timer { id: dReset; interval: 2500; onTriggered: root._pendingD = false }
+    Timer { id: dReset; interval: 2500; onTriggered: root._pendingDeleteId = "" }
 
     Component.onCompleted: {
-        root._timeFilterReady = true;
         var days = cfg.normalizeLogFilterDays(cfg.logFilterDays);
         if (root.filterDays !== days) {
             root.filterDays = days;
             panel.reloadData(root.itemType);
         }
+        root._timeFilterReady = true;
     }
 
     onFilterDaysChanged: {
+        root.resetPendingDelete();
         var days = cfg.normalizeLogFilterDays(filterDays);
         if (filterDays !== days) {
             filterDays = days;
             return;
         }
+        if (!cfg.settingsLoaded) return;
         if (cfg.logFilterDays !== days) {
             cfg.logFilterDays = days;
             cfg.saveSettings();
@@ -174,7 +184,7 @@ Item {
             { label: "全部", days: 0 }
         ]
 
-        RowLayout {
+        Flow {
             Layout.fillWidth: true
             spacing: 4
 
@@ -186,8 +196,9 @@ Item {
                     required property int index
 
                     flat: true
+                    enabled: cfg.settingsLoaded
                     onClicked: root.filterDays = modelData.days
-                    Layout.preferredWidth: implicitWidth
+                    width: implicitWidth
 
                     contentItem: Text {
                         text: modelData.label
@@ -208,8 +219,6 @@ Item {
                     }
                 }
             }
-
-            Item { Layout.fillWidth: true }
         }
 
         TextField {
@@ -342,7 +351,7 @@ Item {
         Keys.onPressed: function(event) {
             if (event.key === Qt.Key_Escape) {
                 if (detailPopup.visible) {
-                    detailPopup.close();
+                    detailPopup.handleEscape();
                     event.accepted = true;
                 }
             } else if (event.key === Qt.Key_Q && !event.modifiers) {
@@ -355,7 +364,7 @@ Item {
             } else if (event.key === Qt.Key_L && !event.modifiers) {
                 panel.switchTab(1);
                 event.accepted = true;
-            } else if (event.key === Qt.Key_Colon && !event.modifiers) {
+            } else if (event.key === Qt.Key_Colon && !(event.modifiers & ~Qt.ShiftModifier)) {
                 // : — vim 进命令模式（交给 QuickInput 处理）
                 quickInput.enterCommandMode();
                 event.accepted = true;
@@ -381,6 +390,7 @@ Item {
                 event.accepted = true;
             } else if (event.key === Qt.Key_G && !(event.modifiers & Qt.ShiftModifier)) {
                 if (root._pendingG) {
+                    root.resetPendingDelete();
                     currentIndex = 0;
                     positionViewAtIndex(0, ListView.Beginning);
                     root._trackCurrent();
@@ -393,6 +403,7 @@ Item {
                 event.accepted = true;
             } else if (event.key === Qt.Key_G && (event.modifiers & Qt.ShiftModifier)) {
                 if (model.length > 0) {
+                    root.resetPendingDelete();
                     currentIndex = model.length - 1;
                     positionViewAtIndex(currentIndex, ListView.End);
                     root._trackCurrent();
@@ -418,14 +429,19 @@ Item {
                 panel.showToast("🔄 刷新中...");
                 event.accepted = true;
             } else if (event.key === Qt.Key_D && !event.modifiers) {
-                if (root._pendingD) {
-                    root._pendingD = false;
-                    dReset.stop();
-                    root.deleteCurrentItem();
-                } else if (model.length === 0) {
+                var item = root.currentItem();
+                var id = item && item.id ? String(item.id) : "";
+                if (!item) {
+                    root.resetPendingDelete();
                     panel.showToast("📭 列表为空");
+                } else if (!id) {
+                    root.resetPendingDelete();
+                    panel.showToast("⚠️ 该项没有 id，无法删除");
+                } else if (root._pendingDeleteId === id) {
+                    root.resetPendingDelete();
+                    root.deleteCurrentItem();
                 } else {
-                    root._pendingD = true;
+                    root._pendingDeleteId = id;
                     dReset.restart();
                     panel.showToast("再按 d 确认删除");
                 }
@@ -656,6 +672,7 @@ Item {
                 root._trackCurrent();
                 detailPopup.type = "log";
                 detailPopup.itemData = modelData;
+                detailPopup.previewOnly = false;
                 detailPopup.open();
             }
         }

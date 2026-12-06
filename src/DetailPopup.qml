@@ -2,7 +2,6 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import Quickshell
-import Quickshell.Io
 import "StarcatchCommands.js" as StarcatchCommands
 
 Popup {
@@ -10,11 +9,11 @@ Popup {
 
     property string type: "todo"
     property var itemData: ({})
-    property string pendingReload: ""  // type to reload after action succeeds
     property int previewImageIndex: -1
     property var previewImages: []
     property bool previewOnly: false
     property bool deleteArmed: false
+    property int actionSession: 0
 
     signal editRequested(string itemType, var itemId)
 
@@ -86,7 +85,7 @@ Popup {
     }
 
     function requestDelete() {
-        if (actionProc.running) {
+        if (actionProc.busy) {
             panel.showToast("⏳ 操作进行中...");
             return;
         }
@@ -105,7 +104,14 @@ Popup {
         panel.deleteItem(root.type, itemData.id, function() {
             root.close();
         });
-        panel.showToast("🗑️ 删除中...");
+    }
+
+    function handleEscape() {
+        if (imagePreview.visible) {
+            imagePreview.close();
+            return;
+        }
+        root.close();
     }
 
     modal: true
@@ -125,6 +131,7 @@ Popup {
     // Quickshell 下 Popup 不会自动抢焦点，CloseOnEscape 失灵；
     // 打开时把焦点交给内容，Esc 才能由 contentItem 的 Keys 处理。
     onOpened: {
+        root.actionSession++;
         root.deleteArmed = false;
         if (root.previewOnly) imagePreview.open();
         else {
@@ -134,8 +141,12 @@ Popup {
     }
     // 关闭后把焦点还给所属列表，保证 gt/j/k 等继续可用。
     onClosed: {
+        root.actionSession++;
         root.deleteArmed = false;
         deleteReset.stop();
+        root.previewOnly = false;
+        root.previewImageIndex = -1;
+        if (imagePreview.visible) imagePreview.close();
         if (parent && parent.focusList) parent.focusList();
     }
 
@@ -439,7 +450,7 @@ Popup {
                 Layout.fillWidth: true
                 Layout.preferredHeight: cfg.controlHeight
                 flat: true
-                enabled: !actionProc.running
+                enabled: !actionProc.busy
                 property var actions: {
                     if (itemData.rawStatus === "Pending")  return { cmd: "done",   label: "✓ 标记完成" };
                     if (itemData.rawStatus === "Done")     return { cmd: "reopen", label: "↩ 恢复待办" };
@@ -449,7 +460,7 @@ Popup {
                 property color actionColor: actions.cmd === "done" ? theme.green : theme.blue
 
                 contentItem: Text {
-                    text: actionProc.running ? "处理中..." : actionBtn.actions.label
+                    text: actionProc.busy ? "处理中..." : actionBtn.actions.label
                     color: theme.crust
                     font.pixelSize: cfg.fontSmall
                     font.bold: true
@@ -474,7 +485,7 @@ Popup {
                 Layout.preferredHeight: cfg.controlHeight
                 flat: true
                 visible: itemData.rawStatus !== "Archived"
-                enabled: !actionProc.running
+                enabled: !actionProc.busy
 
                 contentItem: Text {
                     text: "📦 归档"
@@ -529,7 +540,7 @@ Popup {
                 Layout.fillWidth: true
                 Layout.preferredHeight: cfg.compactControlHeight
                 flat: true
-                enabled: !actionProc.running
+                enabled: !actionProc.busy
                 contentItem: Text {
                     text: "✏️ 编辑"
                     color: theme.blue
@@ -552,7 +563,7 @@ Popup {
                 Layout.maximumWidth: 52
                 Layout.preferredHeight: cfg.compactControlHeight
                 flat: true
-                enabled: !actionProc.running
+                enabled: !actionProc.busy
                 contentItem: Text {
                     text: root.deleteArmed ? "确认" : "🗑"
                     color: theme.red
@@ -582,8 +593,8 @@ Popup {
     Popup {
         id: imagePreview
         parent: root.contentItem
-        x: 0
-        y: 0
+        x: -root.leftPadding
+        y: -root.topPadding
         width: root.width
         height: root.height
         modal: true
@@ -599,7 +610,7 @@ Popup {
                     root.close();
                     root.previewOnly = false;
                 });
-            } else {
+            } else if (root.visible) {
                 root.contentItem.forceActiveFocus();
             }
         }
@@ -748,55 +759,49 @@ Popup {
     }
 
     // ── 动作执行 Process ──
-    // 用 Process 替代 execDetached，确保写入完成后才刷新列表，
-    // 失败时通过 panel 的 toast 给用户反馈。
-    Process {
+    // 用 CommandProcess 串行执行，确保写入完成后才刷新列表并妥善处理启动失败/超时。
+    CommandProcess {
         id: actionProc
-        running: false
-        property bool timedOut: false
-        stdout: StdioCollector {}
-        stderr: StdioCollector {
-            id: actionStderr
-        }
-        onExited: function(exitCode, exitStatus) {
-            var timedOut = actionProc.timedOut;
-            actionProc.timedOut = false;
-            var t = root.pendingReload;
-            root.pendingReload = "";
-            if (timedOut) {
+        onFinished: function(context, exitCode, output, error, outcome) {
+            if (outcome === "timeout") {
+                panel.showToast("⚠️ 操作结果未确认，请刷新列表核对");
+                if (context.reloadType) panel.reloadData(context.reloadType);
                 return;
             }
-            if (exitCode !== 0) {
-                var detail = actionStderr.text.trim();
+            if (outcome === "startFailed") {
+                panel.showToast("❌ 无法启动 Starcatch，请检查可执行文件路径");
+                return;
+            }
+            if (outcome !== "success") {
+                var detail = error.trim();
                 panel.showToast("❌ 操作失败" + (detail ? "：" + detail.split("\n")[0] : "（退出码 " + exitCode + "）"));
                 return;
             }
 
-            root.close();
+            if (context.openedWhenStarted && root.visible
+                    && root.actionSession === context.session
+                    && String(root.itemData.id || "") === context.id) {
+                root.close();
+            }
             panel.showToast("✅ 操作成功", "success");
-            if (t) panel.reloadData(t);
-        }
-    }
-
-    ProcessGuard {
-        process: actionProc
-        onTimeout: {
-            actionProc.timedOut = true;
-            panel.showToast("❌ 操作超时，请检查 Starcatch 是否运行");
+            if (context.reloadType) panel.reloadData(context.reloadType);
         }
     }
 
     function runAction(cmd, reloadType) {
         if (!itemData.id) return;
-        if (actionProc.running) {
+        if (actionProc.busy) {
             panel.showToast("⏳ 操作进行中...");
             return;
         }
-        pendingReload = reloadType;
-        actionProc.command = StarcatchCommands.todoActionCommand(
-            cfg.starcatchPath, cmd, itemData.id
+        actionProc.start(
+            StarcatchCommands.todoActionCommand(cfg.starcatchPath, cmd, itemData.id),
+            {
+                reloadType: reloadType,
+                id: String(itemData.id),
+                session: root.actionSession,
+                openedWhenStarted: root.visible
+            }
         );
-        actionProc.timedOut = false;
-        actionProc.running = true;
     }
 }

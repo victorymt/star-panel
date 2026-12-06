@@ -1083,9 +1083,9 @@ Popup {
     Popup {
         id: discardPopup
         parent: root.contentItem
-        x: Math.max(8, (root.width - width) / 2)
-        y: Math.max(8, (root.height - height) / 2)
-        width: Math.max(240, Math.min(root.width - 16, 320))
+        x: (root.contentItem.width - width) / 2
+        y: (root.contentItem.height - height) / 2
+        width: Math.min(root.width - 16, 320)
         implicitHeight: discardColumn.implicitHeight + 24
         padding: 12
         modal: true

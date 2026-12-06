@@ -128,8 +128,10 @@ Item {
             Quickshell.execDetached([
                 "bash", "-c",
                 "mkdir -p " + shellQuote(settingsDir)
-                    + " && printf '%s\\n' " + shellQuote(json)
-                    + " > " + shellQuote(settingsFile)
+                    + " && tmp=" + shellQuote(settingsFile + ".tmp.") + "$$"
+                    + " && (printf '%s\\n' " + shellQuote(json) + " > \"$tmp\""
+                    + " && mv -f \"$tmp\" " + shellQuote(settingsFile)
+                    + " || { rm -f \"$tmp\"; exit 1; })"
             ]);
         }
     }
