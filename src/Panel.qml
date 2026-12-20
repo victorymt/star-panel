@@ -418,11 +418,6 @@ PanelWindow {
                     font.bold: true
                 }
 
-                component HeaderButton: IconButton {
-                    Layout.preferredWidth: panel.compactLayout ? 32 : cfg.iconButtonSize
-                    Layout.preferredHeight: cfg.iconButtonSize
-                    glyphSize: Math.min(22, Math.max(16, cfg.fontBase + 4))
-                }
                 HeaderButton {
                     hint: dataFetcher.loading ? "正在刷新" : "刷新"
                     glyph: "refresh"

@@ -11,64 +11,6 @@ PanelPopup {
     onOpened: contentItem.forceActiveFocus()
     onClosed: panel.focusCurrentList()
 
-    component AdjustButton: Button {
-        flat: true
-        implicitWidth: cfg.iconButtonSize
-        implicitHeight: cfg.iconButtonSize
-        contentItem: Text {
-            text: parent.text
-            color: parent.enabled ? theme.text : theme.muted
-            opacity: parent.enabled ? 1 : 0.5
-            font.pixelSize: cfg.fontLarge
-            horizontalAlignment: Text.AlignHCenter
-            verticalAlignment: Text.AlignVCenter
-        }
-        background: FieldSurface {
-            focused: parent.visualFocus || parent.down
-            hovered: parent.hovered
-        }
-    }
-    component Setting: GridLayout {
-        id: row
-        required property string label
-        required property string value
-        required property bool canDecrease
-        required property bool canIncrease
-        signal adjust(int direction)
-        Layout.fillWidth: true
-        columns: width < cfg.fontSmall * 9 + 106 ? 3 : 4
-        columnSpacing: 6
-        rowSpacing: 4
-        Text {
-            text: row.label
-            Layout.fillWidth: true
-            Layout.columnSpan: row.columns === 3 ? 3 : 1
-            color: theme.muted
-            font.pixelSize: cfg.fontSmall
-        }
-        Text {
-            text: row.value
-            Layout.fillWidth: row.columns === 3
-            Layout.preferredWidth: cfg.fontBase * 4
-            color: theme.text
-            font.pixelSize: cfg.fontBase
-            font.weight: Font.Medium
-            horizontalAlignment: row.columns === 3 ? Text.AlignLeft : Text.AlignHCenter
-        }
-        AdjustButton {
-            text: "−"
-            enabled: row.canDecrease
-            Accessible.name: "减小" + row.label
-            onClicked: row.adjust(-1)
-        }
-        AdjustButton {
-            text: "+"
-            enabled: row.canIncrease
-            Accessible.name: "增大" + row.label
-            onClicked: row.adjust(1)
-        }
-    }
-
     contentItem: ScrollView {
         id: settingsScroll
         contentWidth: availableWidth
@@ -114,7 +56,7 @@ PanelPopup {
                     cfg.saveSettings();
                 }
             }
-            Setting {
+            SettingRow {
                 label: "面板宽度"
                 value: cfg.panelWidth + " px"
                 canDecrease: cfg.panelWidth > 280
@@ -124,7 +66,7 @@ PanelPopup {
                     cfg.saveSettings();
                 }
             }
-            Setting {
+            SettingRow {
                 label: "界面缩放"
                 value: Math.round(cfg.uiScale * 100) + "%"
                 canDecrease: cfg.uiScale > 0.8
@@ -134,7 +76,7 @@ PanelPopup {
                     cfg.saveSettings();
                 }
             }
-            Setting {
+            SettingRow {
                 objectName: "animationSetting"
                 label: "展开时长"
                 value: cfg.openDuration > 0 ? cfg.openDuration + " ms" : "0 ms"
