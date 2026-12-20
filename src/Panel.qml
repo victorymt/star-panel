@@ -620,10 +620,10 @@ PanelWindow {
         }
 
         // ── 设置面板 ──
-        SettingsPanel { id: settingsPanel }
+        SettingsPanel { id: settingsPanel; objectName: "panelSettings" }
 
         // ── 帮助面板 ──
-        HelpPanel { id: helpPanel }
+        HelpPanel { id: helpPanel; objectName: "panelHelp" }
     }
 
     // ── 快捷键 ──

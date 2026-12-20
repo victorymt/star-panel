@@ -244,7 +244,7 @@ Item {
 
         var options = [{ kind: "all", value: "", label: "全部项目" }];
         for (var n = 0; n < names.length; n++) {
-            options.push({ kind: "named", value: names[n], label: "" + names[n] });
+            options.push({ kind: "named", value: names[n], label: names[n] });
         }
         options.push({ kind: "unassigned", value: null, label: "未分类" });
         return options;
@@ -410,34 +410,27 @@ Item {
     }
 
     // ── 空状态 ──
-    Rectangle {
+    EmptyEntries {
         anchors.top: filterBar.bottom
         anchors.topMargin: 8
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: parent.bottom
         visible: !loading && filteredItems.length === 0
-        color: "transparent"
-
-        Text {
-            anchors.centerIn: parent
-            text: {
-                var selectedProject = root.normalizeProjectValue(filterProject);
-                var projectLabel = selectedProject === null ? "未分类" : selectedProject;
-                if (searchText.trim() && selectedProject !== "")
-                    return "🔍 项目「" + projectLabel + "」没有匹配的结果";
-                if (searchText.trim()) return "🔍 没有匹配的结果";
-                if (items.length === 0) return "✨ 暂无待办\n一切都在掌控之中~";
-                if (selectedProject !== "")
-                    return "项目「" + projectLabel + "」没有待办任务";
-                if (filterStatus === "Pending") return "⬜ 没有待办任务";
-                if (filterStatus === "Done") return "✅ 没有已完成任务";
-                return "📦 没有已归档任务";
-            }
-            color: colors ? colors.subtext1 : "#a6adc8"
-            font.pixelSize: cfg.fontMedium
-            horizontalAlignment: Text.AlignHCenter
-            lineHeight: 1.6
+        glyph: "todo"
+        searching: searchText.trim() !== ""
+        message: {
+            var selectedProject = root.normalizeProjectValue(filterProject);
+            var projectLabel = selectedProject === null ? "未分类" : selectedProject;
+            if (searchText.trim() && selectedProject !== "")
+                return "项目「" + projectLabel + "」没有匹配的结果";
+            if (searchText.trim()) return "没有匹配的结果";
+            if (items.length === 0) return "暂无待办";
+            if (selectedProject !== "")
+                return "项目「" + projectLabel + "」没有待办任务";
+            if (filterStatus === "Pending") return "没有待办任务";
+            if (filterStatus === "Done") return "没有已完成任务";
+            return "没有已归档任务";
         }
     }
 

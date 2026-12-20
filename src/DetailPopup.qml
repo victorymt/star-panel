@@ -4,7 +4,7 @@ import QtQuick.Layouts
 import Quickshell
 import "StarcatchCommands.js" as StarcatchCommands
 
-Popup {
+PanelPopup {
     id: root
 
     property string type: "todo"
@@ -114,19 +114,13 @@ Popup {
         root.close();
     }
 
-    modal: true
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
-    dim: true
 
     implicitWidth: Math.min(parent ? parent.width * 0.94 : 560, 560)
     implicitHeight: Math.min(
         Math.max(300, bodyColumn.implicitHeight + 150 + padding * 2),
         parent ? parent.height * 0.78 : 520
     )
-    padding: 16
-
-    x: (parent.width - width) / 2
-    y: (parent.height - height) / 2
 
     // Quickshell 下 Popup 不会自动抢焦点，CloseOnEscape 失灵；
     // 打开时把焦点交给内容，Esc 才能由 contentItem 的 Keys 处理。
@@ -157,13 +151,7 @@ Popup {
         onTriggered: root.deleteArmed = false
     }
 
-    background: Rectangle {
-        visible: !root.previewOnly
-        radius: 12
-        color: Qt.rgba(theme.base.r, theme.base.g, theme.base.b, 0.96)
-        border.width: 1
-        border.color: Qt.rgba(theme.surface1.r, theme.surface1.g, theme.surface1.b, 0.4)
-    }
+    showSurface: !previewOnly
 
     contentItem: ColumnLayout {
         id: contentColumn

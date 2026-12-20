@@ -184,24 +184,17 @@ Item {
     }
 
     // ── 空状态 ──
-    Rectangle {
+    EmptyEntries {
         anchors.top: rangeBar.bottom
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: parent.bottom
         visible: !loading && filteredItems.length === 0
-        color: "transparent"
-
-        Text {
-            anchors.centerIn: parent
-            text: {
-                if (searchText.trim()) return "没有匹配的结果";
-                return root.rangeLabel + "暂无灵感";
-            }
-            color: colors ? colors.subtext1 : "#a6adc8"
-            font.pixelSize: cfg.fontMedium
-            horizontalAlignment: Text.AlignHCenter
-            lineHeight: 1.6
+        glyph: "idea"
+        searching: searchText.trim() !== ""
+        message: {
+            if (searchText.trim()) return "没有匹配的结果";
+            return root.rangeLabel + "暂无灵感";
         }
     }
 

@@ -301,17 +301,18 @@ qs -c star-panel ipc call panel hide
 
 | 属性 | 值 |
 |------|-----|
-| 宽度 | 420px + 16px margin |
+| 宽度 | 默认 420px，可调 280–900px，距右边缘 8px |
 | 高度 | 全屏 |
 | 定位 | 右侧（WlrLayer anchored） |
-| 动画 | slide-in/out 280ms OutQuint |
-| 背景 | 半透明（97% opacity）+ 圆角 16px |
+| 动画 | 默认展开 280ms，收起约 190ms，切页约 174ms |
+| 背景 | 主题色渐变、16px 圆角和轮廓阴影 |
 
 **关键实现细节:**
 - 使用 `WlrLayershell.namespace: "qs-star-panel"` 标识（layer 为 `WrlLayer.Top`）
-- 动画通过 `Behavior on slideOffset` 实现
-- `visible` 条件控制: `panelVisible || slideOffset > -(panelWidth + panelMargin * 2)`
-- 面板通过 `ColumnLayout` 垂直布局: 头部 → 选项卡 → 分隔线 → 内容区 → 快速输入
+- `reveal` 表示展开比例，窗口在 `panelVisible || reveal > 0` 时显示。连续开关时从当前位置反向，按剩余距离调整时长。隐藏时改变面板宽度不会重新显示窗口。
+- `Config.qml` 根据展开时长计算收起、切页和悬停反馈的时长。在设置中减到 0ms 可关闭这些动效。快速输入在打开时立即获得焦点，搜索和列表不会被延时聚焦打断。
+- `PanelIcon` 绘制图标，`FilterCombo`、`EntrySearch` 和 `EntrySurface` 统一三页的筛选、搜索和条目样式。宽面板并排显示筛选与搜索，窄面板自动换行并减少日志缩略图。
+- `PanelPopup` 仅为弹窗添加入场动画，关闭时立即处理焦点和编辑状态。
 - 通过 `ReloadCoordinator.qml` 管理三类列表的并行加载、独立加载/错误状态、15 秒超时和排队刷新；刷新失败不会清空已有数据
 - 快速捕获、编辑、删除、Todo 动作和剪贴板图片助手由 `ProcessGuard.qml` 统一设置 15 秒超时；超时会停止进程并保留可重试的输入/编辑状态
 - 删除命令绑定当前类型与 ID 进行二次确认；编辑弹窗关闭前会确认是否丢弃未保存修改
@@ -384,7 +385,7 @@ Matugen 模式下通过 `Timer { interval: 3000 }` 轮询文件变化，实现�
 - `panelWidth`: 420
 - `panelMargin`: 8
 - `panelRadius`: 16
-- `animationDuration`: 280
+- `animationDuration`: 280（毫秒，可选 0 或 100–600）
 - `defaultTab`: 0
 - `uiScale`: 0.8 ~ 1.6，统一调整文字与控件密度；`fontTiny` 到 `fontXl` 由该比例派生
 - `themeName`: "" (Matugen 自动) / "mocha" / "latte" / "frappe" / "macchiato"

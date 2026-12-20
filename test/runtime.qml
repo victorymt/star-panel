@@ -402,6 +402,23 @@ ShellRoot {
                     verify(quickInput.cmdMode);
                     compare(field("captureText").text, ":");
                 }
+                function test_detail_to_editor_keeps_first_field_focused() {
+                    ideaList.visible = true;
+                    ideaList.items = [{ id: "I1", title: "新想法", content: "正文", tags: [] }];
+                    tryCompare(ideaList, "currentIndex", 0);
+                    ideaList.openCurrentItem();
+                    const detail = ideaList.detailPopupControl;
+                    const edit = ideaList.editPopupControl;
+                    tryCompare(detail, "visible", true);
+                    detail.requestEdit();
+                    tryCompare(edit, "loaded", true);
+                    const title = findChild(edit.contentItem, "editIdeaTitle");
+                    tryCompare(title, "activeFocus", true);
+                    keyClick(Qt.Key_X);
+                    verify(title.text.endsWith("x"));
+                    verify(edit.dirty);
+                    verify(!detail.visible);
+                }
                 function test_narrow_log_opens_first_hidden_image() {
                     logList.visible = true;
                     logList.width = 248;

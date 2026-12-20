@@ -97,7 +97,7 @@ star-panel 面向 Vim / Emacs 用户做了完整键盘路径：
 
 草稿保留限于当前面板进程，尚不支持重启后的草稿恢复。
 
-Wayland 桌面下可运行 `node test/runtime_test.js --visual`，用隔离数据检查默认宽度与 280px / 160% 字号的布局，并将截图保存到临时目录 `star-panel-visual`。该命令会短暂显示测试面板。
+Wayland 桌面下可运行 `node test/runtime_test.js --visual`，用隔离数据检查开合、焦点、项目导航和弹窗，以及默认宽度、280px 和 900px（160% 缩放）的布局，并将截图保存到临时目录 `star-panel-visual`。该命令会短暂显示测试面板。
 
 ## 📝 Markdown 内容
 
@@ -153,6 +153,7 @@ output_path = "~/.config/star-panel/theme.json"
 
 - **主题选择** — ComboBox 下拉切换 Auto / Catppuccin 预设
 - **面板宽度** — 280px ~ 900px，步进 20px
+- **展开时长** — 默认 280ms，收起、切页和悬停反馈随之调整。连续按 Super + I 可中途折返，调到 0ms 可关闭动效
 - **界面缩放** — 统一调整文字与控件密度（80% ~ 160%），保持标题、正文和元信息的层级关系
 - **恢复默认** — 一键重置所有参数
 

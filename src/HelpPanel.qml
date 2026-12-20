@@ -4,34 +4,21 @@ import QtQuick.Layouts
 
 /// HelpPanel — 帮助面板（快捷键 / IPC 命令）
 /// 由 QuickInput 的 :help 命令通过 panel.openHelp() 触发
-Popup {
+PanelPopup {
     id: root
 
-    modal: true
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
-    dim: true
 
-    implicitWidth: Math.min(parent ? parent.width * 0.94 : 340, 340)
+    implicitWidth: Math.min(parent ? parent.width * 0.94 : 340, 300 + cfg.fontSmall * 10)
     // 限制最大高度，短屏上仍可滚动查看
     implicitHeight: Math.min(helpColumn.implicitHeight + padding * 2,
                              parent ? parent.height * 0.85 : 700)
-    padding: 16
-
-    x: (parent.width - width) / 2
-    y: (parent.height - height) / 2
 
     // Quickshell 下 Popup 不自动抢焦点，CloseOnEscape 失灵；
     // 打开时把焦点交给内容，Esc 才能由 contentItem 的 Keys 处理。
     onOpened: contentItem.forceActiveFocus()
     // 关闭后回到列表（vim normal mode），避免焦点丢失
     onClosed: panel.focusCurrentList()
-
-    background: Rectangle {
-        radius: 12
-        color: Qt.rgba(theme.base.r, theme.base.g, theme.base.b, 0.96)
-        border.width: 1
-        border.color: Qt.rgba(theme.surface1.r, theme.surface1.g, theme.surface1.b, 0.4)
-    }
 
     contentItem: ScrollView {
         id: helpScroll
@@ -57,7 +44,7 @@ Popup {
                 spacing: 8
 
                 Text {
-                    text: "❓ 帮助"
+                    text: "快捷键帮助"
                     color: theme.text
                     font.pixelSize: cfg.fontXl
                     font.bold: true
@@ -66,30 +53,13 @@ Popup {
 
                 Item { Layout.fillWidth: true }
 
-                Button {
-                    flat: true
-                    Layout.preferredWidth: 28
-                    Layout.preferredHeight: 28
-                    onClicked: root.close()
-                    contentItem: Text {
-                        text: "✕"
-                        color: theme.subtext1
-                        font.pixelSize: cfg.fontBase
-                        horizontalAlignment: Text.AlignHCenter
-                        verticalAlignment: Text.AlignVCenter
-                    }
-                    background: Rectangle {
-                        radius: 6
-                        color: parent.hovered
-                            ? Qt.rgba(theme.surface1.r, theme.surface1.g, theme.surface1.b, 0.4)
-                            : "transparent"
-                    }
-                }
+                IconButton { glyph: "close"; hint: "关闭"; onClicked: root.close() }
             }
 
             // 引导
             Text {
-                text: "输入 :help 重新打开 · 输入框中 Esc 先回列表再关面板 · q/Ctrl+Q 任意位置关"
+                text: "输入 :help 重新打开。按 Esc 先返回列表，再关闭面板。"
+                wrapMode: Text.Wrap
                 color: theme.subtext1
                 font.pixelSize: cfg.fontTiny
                 Layout.fillWidth: true
@@ -180,10 +150,11 @@ Popup {
 
                         Text {
                             text: helpRow.modelData.key || ""
+                            wrapMode: Text.Wrap
                             color: theme.blue
                             font.pixelSize: cfg.fontSmall
                             font.bold: true
-                            Layout.preferredWidth: 130
+                            Layout.preferredWidth: Math.min(160, helpColumn.width * 0.43)
                             Layout.alignment: Qt.AlignVCenter
                         }
 
@@ -192,7 +163,7 @@ Popup {
                             color: theme.subtext0
                             font.pixelSize: cfg.fontSmall
                             Layout.fillWidth: true
-                            wrapMode: Text.WordWrap
+                            wrapMode: Text.Wrap
                         }
                     }
                 }
@@ -240,6 +211,7 @@ Popup {
 
                     Text {
                         text: modelData.desc
+                        wrapMode: Text.Wrap
                         color: theme.subtext0
                         font.pixelSize: cfg.fontSmall
                         Layout.fillWidth: true

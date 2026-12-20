@@ -84,6 +84,36 @@ ShellRoot {
                 todos.setProjectFilter("");
                 actual.panelVisible = false;
             }
+            function test_settings_and_help() {
+                const cfg = findChild(actual, "panelConfig");
+                const settings = findChild(actual, "panelSettings");
+                const help = findChild(actual, "panelHelp");
+                cfg.panelWidth = 280;
+                cfg.uiScale = 1.6;
+                cfg.animationDuration = 100;
+                actual.panelVisible = true;
+                tryCompare(actual, "reveal", 1);
+                settings.open();
+                tryCompare(settings, "progress", 1);
+                const timing = findChild(settings.contentItem, "animationSetting");
+                verify(timing.width <= settings.availableWidth);
+                timing.adjust(-1);
+                compare(cfg.openDuration, 0);
+                compare(cfg.switchDuration, 0);
+                compare(cfg.feedbackDuration, 0);
+                settings.close();
+                actual.openHelp();
+                compare(help.progress, 1);
+                verify(help.width <= cfg.panelWidth);
+                actual.closeTopOrSelf();
+                verify(!help.visible);
+                settings.open();
+                timing.adjust(1);
+                compare(cfg.openDuration, 100);
+                settings.close();
+                actual.panelVisible = false;
+                tryCompare(actual, "visible", false);
+            }
             function test_layout() {
                 const cfg = findChild(actual, "panelConfig");
                 const backdrop = findChild(actual, "panelBackdrop");

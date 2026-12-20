@@ -216,27 +216,20 @@ Item {
     }
 
     // ── 空状态 ──
-    Rectangle {
+    EmptyEntries {
         anchors.top: filterBar.bottom
         anchors.topMargin: 8
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: parent.bottom
         visible: !loading && filteredItems.length === 0
-        color: "transparent"
-
-        Text {
-            anchors.centerIn: parent
-            text: {
-                if (searchText.trim()) return "🔍 没有匹配的结果";
-                if (filterDays === 0) return "📓 暂无日志";
-                if (filterDays === 1) return "📓 今天暂无日志\n随手记下此刻吧~";
-                return "📓 近 " + filterDays + " 天暂无日志";
-            }
-            color: colors ? colors.subtext1 : "#a6adc8"
-            font.pixelSize: cfg.fontMedium
-            horizontalAlignment: Text.AlignHCenter
-            lineHeight: 1.6
+        glyph: "log"
+        searching: searchText.trim() !== ""
+        message: {
+            if (searchText.trim()) return "没有匹配的结果";
+            if (filterDays === 0) return "暂无日志";
+            if (filterDays === 1) return "今天暂无日志";
+            return "近 " + filterDays + " 天暂无日志";
         }
     }
 

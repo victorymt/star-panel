@@ -9,7 +9,7 @@ import "StarcatchCommands.js" as StarcatchCommands
 /// EditPopup — 条目编辑弹窗
 /// 列表上按 e 触发：starcatch --json <type> show 回填表单，
 /// 保存时全字段直传 starcatch <type> edit（空串=清空，后端三态语义）。
-Popup {
+PanelPopup {
     id: root
 
     property string type: "todo"
@@ -33,20 +33,14 @@ Popup {
 
     onPriorityValueChanged: markDirty()
 
-    modal: true
     // 编辑态不允许点外部误关；Esc、取消和关闭按钮统一走 requestClose()。
     closePolicy: Popup.NoAutoClose
-    dim: true
 
     implicitWidth: Math.min(parent ? parent.width * 0.94 : 560, 560)
     implicitHeight: Math.min(
         Math.max(360, editBodyColumn.implicitHeight + 150 + padding * 2),
         parent ? parent.height * 0.86 : 600
     )
-    padding: 16
-
-    x: (parent.width - width) / 2
-    y: (parent.height - height) / 2
 
     // Quickshell 下 Popup 不自动抢焦点，打开时交给内容，Esc/Ctrl+Enter 才能生效
     onOpened: {
@@ -65,13 +59,6 @@ Popup {
         root.dirty = false;
         root.hydrating = false;
         if (parent && parent.focusList) parent.focusList();
-    }
-
-    background: Rectangle {
-        radius: 12
-        color: Qt.rgba(theme.base.r, theme.base.g, theme.base.b, 0.96)
-        border.width: 1
-        border.color: Qt.rgba(theme.surface1.r, theme.surface1.g, theme.surface1.b, 0.4)
     }
 
     ClipboardImagePaste {
@@ -654,6 +641,7 @@ Popup {
             Text { text: "标题"; color: theme.subtext1; font.pixelSize: cfg.fontTiny; Layout.fillWidth: true }
             TextField {
                 id: ideaTitleField
+                objectName: "editIdeaTitle"
                 onTextChanged: root.markDirty()
                 onAccepted: root.save()
                 Layout.fillWidth: true
