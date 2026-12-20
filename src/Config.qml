@@ -109,8 +109,6 @@ Item {
                 }
                 // 无论文件不存在、JSON 无效还是正常解析，都标记加载流程已结束。
                 config.settingsLoaded = true;
-                // 设置加载完成后统一初始化主题，避免与 Colors.qml 的 matugen 读取竞态
-                if (typeof theme !== "undefined") theme.initFromSettings();
             }
         }
     }

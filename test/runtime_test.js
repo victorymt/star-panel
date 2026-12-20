@@ -10,6 +10,12 @@ try {
   if (visual) fs.mkdirSync(screenshotDir, { recursive: true });
   fs.copyFileSync(path.join(__dirname, visual ? "visual.qml" : "runtime.qml"), path.join(root, "shell.qml"));
   fs.cpSync(path.resolve(__dirname, "../src"), path.join(root, "src"), { recursive: true });
+  if (!visual) {
+    fs.mkdirSync(path.join(root, ".config/star-panel"), { recursive: true });
+    const legacy = path.join(root, ".config/hypr/scripts/quickshell");
+    fs.mkdirSync(legacy, { recursive: true });
+    fs.writeFileSync(path.join(legacy, "qs_colors.json"), JSON.stringify({ blue: "#bbccdd" }));
+  }
   const fakeCli = path.join(root, "fake-starcatch");
   fs.copyFileSync(path.join(__dirname, "fake_starcatch.js"), fakeCli);
   fs.chmodSync(fakeCli, 0o700);

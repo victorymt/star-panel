@@ -32,10 +32,28 @@ PanelPopup {
                 }
                 IconButton { glyph: "close"; hint: "关闭"; onClicked: root.close() }
             }
-            Text {
-                text: "主题"
-                color: theme.muted
-                font.pixelSize: cfg.fontSmall
+            RowLayout {
+                Layout.fillWidth: true
+                Text {
+                    text: "主题"
+                    color: theme.muted
+                    font.pixelSize: cfg.fontSmall
+                    Layout.fillWidth: true
+                }
+                Row {
+                    spacing: 4
+                    Repeater {
+                        model: ["blue", "green", "peach", "base", "text"]
+                        Rectangle {
+                            required property string modelData
+                            width: cfg.fontSmall
+                            height: width
+                            radius: width / 2
+                            color: theme[modelData]
+                            border.color: theme.hairline
+                        }
+                    }
+                }
             }
             FilterCombo {
                 id: themeCombo
@@ -44,7 +62,7 @@ PanelPopup {
                 Layout.minimumWidth: 0
                 Layout.preferredHeight: cfg.controlHeight
                 model: [
-                    { name: "", label: "自动（Matugen）" },
+                    { name: "", label: "跟随壁纸" },
                     { name: "mocha", label: "Mocha" },
                     { name: "frappe", label: "Frappé" },
                     { name: "macchiato", label: "Macchiato" },

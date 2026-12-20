@@ -276,22 +276,8 @@ PanelWindow {
     }
 
     // ── 配置 & 主题色 ──
-    Colors { id: theme }
+    Colors { id: theme; config: cfg; objectName: "panelTheme" }
     Config { id: cfg; objectName: "panelConfig" }
-
-    // ── 主题预设应用 ──
-    Connections {
-        target: cfg
-        function onThemeNameChanged() {
-            if (cfg.themeName !== "") {
-                theme.applyPreset(cfg.themeName);
-                theme.stopPolling();
-            } else {
-                theme.reloadMatugen();
-                theme.startPolling();
-            }
-        }
-    }
 
     // ── 显隐控制 ──
     property bool panelVisible: false
@@ -331,8 +317,6 @@ PanelWindow {
     }
 
     Component.onCompleted: {
-        // 主题初始化由 Config.settingsLoader 完成后调用 theme.initFromSettings()，
-        // 避免启动时 matugen 色闪现后才套用预设。
         Qt.callLater(() => dataFetcher.reload());
     }
 

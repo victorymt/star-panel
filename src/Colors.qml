@@ -7,29 +7,37 @@ import Quickshell.Io
 Item {
     id: root
 
+    required property Config config
+    readonly property string selection: config.settingsLoaded ? config.themeName : "mocha"
+    readonly property bool automatic: !Object.prototype.hasOwnProperty.call(palettes, selection)
+    property var wallpaper: null
+    readonly property var palette: automatic ? (wallpaper ?? palettes.mocha) : palettes[selection]
+    property var previous: null
+    property real progress: 1
+
     // ── 22 色属性（默认 Catppuccin Mocha） ──
-    property color base: "#1e1e2e"
-    property color mantle: "#181825"
-    property color crust: "#11111b"
-    property color text: "#cdd6f4"
-    property color subtext0: "#a6adc8"
-    property color subtext1: "#bac2de"
-    property color surface0: "#313244"
-    property color surface1: "#45475a"
-    property color surface2: "#585b70"
-    property color overlay0: "#6c7086"
-    property color overlay1: "#7f849c"
-    property color overlay2: "#9399b2"
-    property color blue: "#89b4fa"
-    property color sapphire: "#74c7ec"
-    property color peach: "#fab387"
-    property color green: "#a6e3a1"
-    property color red: "#f38ba8"
-    property color mauve: "#cba6f7"
-    property color pink: "#f5c2e7"
-    property color yellow: "#f9e2af"
-    property color maroon: "#eba0ac"
-    property color teal: "#94e2d5"
+    readonly property color base: shade("base")
+    readonly property color mantle: shade("mantle")
+    readonly property color crust: shade("crust")
+    readonly property color text: shade("text")
+    readonly property color subtext0: shade("subtext0")
+    readonly property color subtext1: shade("subtext1")
+    readonly property color surface0: shade("surface0")
+    readonly property color surface1: shade("surface1")
+    readonly property color surface2: shade("surface2")
+    readonly property color overlay0: shade("overlay0")
+    readonly property color overlay1: shade("overlay1")
+    readonly property color overlay2: shade("overlay2")
+    readonly property color blue: shade("blue")
+    readonly property color sapphire: shade("sapphire")
+    readonly property color peach: shade("peach")
+    readonly property color green: shade("green")
+    readonly property color red: shade("red")
+    readonly property color mauve: shade("mauve")
+    readonly property color pink: shade("pink")
+    readonly property color yellow: shade("yellow")
+    readonly property color maroon: shade("maroon")
+    readonly property color teal: shade("teal")
 
     // 取色方案中相邻 surface 色可能非常接近，用文字色的透明度表达层级。
     readonly property bool light: base.hslLightness > 0.5
@@ -81,103 +89,91 @@ Item {
         }
     })
 
-    // ── 应用预设主题 ──
-    function applyPreset(name) {
-        var p = palettes[name];
-        if (!p) return;
-        root.base = p.base; root.mantle = p.mantle; root.crust = p.crust;
-        root.text = p.text; root.subtext0 = p.subtext0; root.subtext1 = p.subtext1;
-        root.surface0 = p.surface0; root.surface1 = p.surface1; root.surface2 = p.surface2;
-        root.overlay0 = p.overlay0; root.overlay1 = p.overlay1; root.overlay2 = p.overlay2;
-        root.blue = p.blue; root.sapphire = p.sapphire; root.peach = p.peach;
-        root.green = p.green; root.red = p.red; root.mauve = p.mauve;
-        root.pink = p.pink; root.yellow = p.yellow; root.maroon = p.maroon; root.teal = p.teal;
+    function shade(key) {
+        if (progress >= 1 || !previous) return palette[key];
+        return Qt.tint(previous[key], Qt.alpha(palette[key], progress));
     }
 
-    // ── Matugen 读取（仅在未选预设时启用） ──
-    function reloadMatugen() {
-        themeReader.running = true;
-    }
-
-    // 选中预设时停止轮询
-    function stopPolling() {
-        themePoller.stop();
-    }
-
-    // Matugen 模式下恢复轮询
-    function startPolling() {
-        themePoller.start();
-    }
-
-    // ── 启动时统一入口：由 Config.settingsLoader 完成后调用 ──
-    // 避免启动时 themeReader/themePoller 与 settingsLoader 竞态导致 matugen 闪现。
-    function initFromSettings() {
-        if (typeof cfg !== "undefined" && cfg.themeName !== "") {
-            applyPreset(cfg.themeName);
-            stopPolling();
+    // 只在同为深色或同为浅色的两张壁纸间过渡，避免文字和底色在中途重合。
+    function acceptTheme(text) {
+        if (!automatic) return;
+        let values;
+        try { values = JSON.parse(text); } catch (_) { return; }
+        if (!values || typeof values !== "object" || Array.isArray(values)) return;
+        const next = Object.assign({}, palettes.mocha);
+        let found = false;
+        for (const key of Object.keys(next)) {
+            if (values[key] === undefined) continue;
+            if (typeof values[key] !== "string" || !/^#(?:[0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(values[key])) return;
+            next[key] = values[key];
+            found = true;
+        }
+        if (!found || JSON.stringify(next) === JSON.stringify(wallpaper)) return;
+        transition.stop();
+        const animate = wallpaper && config.switchDuration > 0 && (Qt.alpha(next.base, 1).hslLightness > 0.5) === light;
+        if (animate) {
+            const start = {};
+            for (const key of Object.keys(next)) start[key] = root[key].toString();
+            previous = start;
+            progress = 0;
         } else {
-            reloadMatugen();
-            startPolling();
+            progress = 1;
         }
+        wallpaper = next;
+        if (animate) transition.start();
     }
 
-    readonly property string homeDir: Quickshell.env("HOME") || ""
-
-    function shellQuote(s) {
-        return "'" + s.replace(/'/g, "'\\''") + "'";
+    NumberAnimation on progress {
+        id: transition
+        running: false
+        to: 1
+        duration: root.config.switchDuration
+        easing.type: Easing.OutCubic
     }
 
-    Process {
-        id: themeReader
-        command: ["bash", "-c",
-            "cat " + shellQuote(homeDir + "/.config/star-panel/theme.json") + " 2>/dev/null" +
-            " || cat " + shellQuote(homeDir + "/.config/hypr/scripts/quickshell/qs_colors.json") + " 2>/dev/null" +
-            " || echo '{}'"]
-        running: false  // 由 initFromSettings() 触发，避免启动竞态
-        stdout: StdioCollector {
-            onStreamFinished: {
-                if (typeof cfg !== "undefined" && cfg.themeName !== "") return;
-                try {
-                    var c = JSON.parse(this.text.trim());
-                    if (c.base !== undefined) root.base = c.base;
-                    if (c.mantle !== undefined) root.mantle = c.mantle;
-                    if (c.crust !== undefined) root.crust = c.crust;
-                    if (c.text !== undefined) root.text = c.text;
-                    if (c.subtext0 !== undefined) root.subtext0 = c.subtext0;
-                    if (c.subtext1 !== undefined) root.subtext1 = c.subtext1;
-                    if (c.surface0 !== undefined) root.surface0 = c.surface0;
-                    if (c.surface1 !== undefined) root.surface1 = c.surface1;
-                    if (c.surface2 !== undefined) root.surface2 = c.surface2;
-                    if (c.overlay0 !== undefined) root.overlay0 = c.overlay0;
-                    if (c.overlay1 !== undefined) root.overlay1 = c.overlay1;
-                    if (c.overlay2 !== undefined) root.overlay2 = c.overlay2;
-                    if (c.blue !== undefined) root.blue = c.blue;
-                    if (c.sapphire !== undefined) root.sapphire = c.sapphire;
-                    if (c.peach !== undefined) root.peach = c.peach;
-                    if (c.green !== undefined) root.green = c.green;
-                    if (c.red !== undefined) root.red = c.red;
-                    if (c.mauve !== undefined) root.mauve = c.mauve;
-                    if (c.pink !== undefined) root.pink = c.pink;
-                    if (c.yellow !== undefined) root.yellow = c.yellow;
-                    if (c.maroon !== undefined) root.maroon = c.maroon;
-                    if (c.teal !== undefined) root.teal = c.teal;
-                } catch(e) {
-                    console.warn("star-panel: failed to parse theme json:", e.message);
-                }
-            }
+    onSelectionChanged: {
+        missing = false;
+        settle.stop();
+        transition.stop();
+        progress = 1;
+    }
+
+    // 仅在主文件缺失时读旧配置。损坏或正在写入的 JSON 保留上次的完整配色。
+    property bool missing: false
+    FileView {
+        id: primary
+        path: root.automatic ? root.config.settingsDir + "/theme.json" : ""
+        watchChanges: root.automatic
+        printErrors: false
+        onFileChanged: settle.restart()
+        onLoaded: {
+            if (!root.automatic) return;
+            root.missing = false;
+            root.acceptTheme(text());
         }
+        onLoadFailed: if (root.automatic) root.missing = true
     }
-
+    FileView {
+        id: legacy
+        path: root.automatic && root.missing ? root.config.homeDir + "/.config/hypr/scripts/quickshell/qs_colors.json" : ""
+        watchChanges: path !== ""
+        printErrors: false
+        onFileChanged: reload()
+        onLoaded: if (root.missing) root.acceptTheme(text())
+    }
     Timer {
-        id: themePoller
+        id: settle
+        interval: 35
+        onTriggered: if (root.automatic) primary.reload()
+    }
+    // FileView 无法监听尚未创建的父目录。仅在缺文件时尝试重新挂载。
+    Timer {
         interval: 3000
-        running: false  // 由 initFromSettings() 触发
+        running: root.automatic && root.missing
         repeat: true
-        triggeredOnStart: false
         onTriggered: {
-            if (typeof cfg === "undefined" || cfg.themeName === "") {
-                themeReader.running = true;
-            }
+            primary.reload();
+            if (!legacy.loaded) legacy.reload();
         }
     }
 }

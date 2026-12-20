@@ -41,7 +41,7 @@ ShellRoot {
             function runCurrentTodoAction(cmd) {}
             function openHelp() {}
 
-            Colors { id: theme }
+            Colors { id: theme; config: cfg }
             Config { id: cfg }
             QuickInput { id: quickInput; width: parent.width; anchors.bottom: parent.bottom }
             EditPopup { id: editor }
@@ -108,6 +108,48 @@ ShellRoot {
                 function waitLoad() {
                     tryCompare(editor, "loading", false);
                     verify(editor.loaded, editor.loadError);
+                }
+                function writeTheme(data, atomic = true) {
+                    const dir = Quickshell.env("TEST_ROOT");
+                    verify(!!dir && dir === cfg.homeDir);
+                    const script = atomic
+                        ? 'printf %s "$1" > "$2.tmp" && mv -f "$2.tmp" "$2"'
+                        : 'printf %s "$1" > "$2"';
+                    verify(command.start(["bash", "-c", script, "write-theme", data,
+                                          dir + "/.config/star-panel/theme.json"], {}));
+                    tryCompare(command, "busy", false);
+                }
+                function test_wallpaper_theme() {
+                    const duration = cfg.animationDuration;
+                    tryVerify(() => theme.blue.toString() === "#bbccdd");
+                    cfg.animationDuration = 0;
+                    writeTheme('{"blue":"#11aabb","base":"#241c1b"}');
+                    tryVerify(() => theme.blue.toString() === "#11aabb", 1000);
+                    compare(theme.progress, 1);
+                    writeTheme('{"base":"#121917","blue":', false);
+                    wait(120);
+                    compare(theme.base.toString(), "#241c1b");
+                    writeTheme('{"base":"#121917","blue":"oops"}');
+                    wait(120);
+                    compare(theme.base.toString(), "#241c1b");
+                    cfg.animationDuration = 600;
+                    writeTheme('{"blue":"#ee8833","base":"#221122"}', false);
+                    tryVerify(() => theme.progress > 0 && theme.progress < 1, 1000);
+                    compare(theme.previous.blue.toString(), "#11aabb");
+                    verify(theme.blue.toString() !== "#11aabb" && theme.blue.toString() !== "#ee8833");
+                    cfg.themeName = "latte";
+                    compare(theme.blue.toString(), "#1e66f5");
+                    writeTheme('{"blue":"#239ffd"}');
+                    wait(450);
+                    compare(theme.blue.toString(), "#1e66f5");
+                    cfg.themeName = "";
+                    tryVerify(() => theme.blue.toString() === "#239ffd", 1000);
+                    verify(command.start(["rm", "--", cfg.settingsDir + "/theme.json"], {}));
+                    tryCompare(command, "busy", false);
+                    tryVerify(() => theme.blue.toString() === "#bbccdd", 1000);
+                    writeTheme('{"blue":"#ff2299"}');
+                    tryVerify(() => theme.blue.toString() === "#ff2299", 1000);
+                    cfg.animationDuration = duration;
                 }
                 function test_process_outcomes() {
                     processResults = [];

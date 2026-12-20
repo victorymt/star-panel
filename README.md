@@ -134,7 +134,9 @@ input_path = "./templates/star-panel.json.template"
 output_path = "~/.config/star-panel/theme.json"
 ```
 
-2. 运行 `matugen` 生成主题，面板每 3s 自动检测更新。
+2. 在星捕设置里选「跟随壁纸」（默认）。通过 `wall-theme` 应用壁纸或执行 `matugen image` 后，面板会监听主题文件的变化，设置里的五个色点依次显示主色、辅助色、第三色、背景和文字颜色。
+
+同一明暗模式下会平滑换色，动画时长设为 0 后即时更新。选择固定预设会暂停跟随，切回时读取最新主题。主文件缺失时兼容旧路径 `~/.config/hypr/scripts/quickshell/qs_colors.json`。文件写入中或内容无效时保留上次可用颜色。
 
 ### Catppuccin 预设
 
@@ -142,7 +144,7 @@ output_path = "~/.config/star-panel/theme.json"
 
 | 预设 | 风格 |
 |------|------|
-| ☕ Mocha | 深色暖调（默认） |
+| ☕ Mocha | 深色暖调 |
 | 🍵 Frappé | 深色冷调 |
 | 🌸 Macchiato | 中深色 |
 | 🥛 Latte | 浅色 |
