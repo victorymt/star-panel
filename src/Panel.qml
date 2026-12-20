@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import QtQuick.Effects
 import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
@@ -363,6 +364,16 @@ PanelWindow {
         }
     }
 
+    // 仅为外轮廓投影，不对列表文字和图片做离屏模糊。
+    RectangularShadow {
+        anchors.fill: backdrop
+        radius: backdrop.radius
+        blur: 24
+        offset: Qt.vector2d(-3, 4)
+        color: Qt.alpha("black", theme.light ? 0.16 : 0.32)
+        opacity: panel.reveal
+    }
+
     // ── 背景面板（靠右） ──
     Rectangle {
         id: backdrop
@@ -373,24 +384,32 @@ PanelWindow {
         height: parent.height - panelMargin * 2
         radius: cfg.panelRadius
 
-        color: Qt.rgba(theme.base.r, theme.base.g, theme.base.b, 0.97)
+        gradient: Gradient {
+            GradientStop { position: 0; color: Qt.tint(theme.base, Qt.alpha(theme.blue, 0.075)) }
+            GradientStop { position: 0.27; color: Qt.alpha(theme.base, 0.985) }
+            GradientStop { position: 1; color: Qt.tint(theme.base, Qt.alpha(theme.mantle, 0.20)) }
+        }
         border.width: 1
-        border.color: Qt.rgba(theme.surface1.r, theme.surface1.g, theme.surface1.b, 0.5)
+        border.color: Qt.alpha(theme.text, 0.17)
 
-        // ── 内容区域 ──
         ColumnLayout {
             anchors.fill: parent
-            anchors.margins: 16
+            anchors.margins: panel.panelWidth >= 600 ? 22 : 16
             spacing: 12
 
-            // ── 头部 ──
             RowLayout {
                 Layout.fillWidth: true
                 Layout.minimumWidth: 0
-                spacing: panel.compactLayout ? 4 : 8
+                spacing: panel.compactLayout ? 3 : 6
 
+                PanelIcon {
+                    name: "star"
+                    size: panel.compactLayout ? 22 : cfg.fontXl + 5
+                    ink: theme.blue
+                    Layout.rightMargin: 3
+                }
                 Text {
-                    text: "⭐ 星捕"
+                    text: "星捕"
                     Layout.fillWidth: true
                     Layout.minimumWidth: 0
                     elide: Text.ElideRight
@@ -399,165 +418,100 @@ PanelWindow {
                     font.bold: true
                 }
 
-                BusyIndicator {
-                    visible: dataFetcher.loading
-                    running: visible
-                    Layout.preferredWidth: 18
-                    Layout.preferredHeight: 18
-                    palette { mid: theme.blue }
-                }
-
-                Button {
-                    flat: true
+                component HeaderButton: IconButton {
                     Layout.preferredWidth: panel.compactLayout ? 32 : cfg.iconButtonSize
                     Layout.preferredHeight: cfg.iconButtonSize
+                    glyphSize: Math.min(22, Math.max(16, cfg.fontBase + 4))
+                }
+                HeaderButton {
+                    hint: dataFetcher.loading ? "正在刷新" : "刷新"
+                    glyph: "refresh"
+                    spinning: dataFetcher.loading
                     onClicked: dataFetcher.reload()
-                    contentItem: Text {
-                        text: "↻"
-                        color: theme.subtext0
-                        font.pixelSize: cfg.fontLarge
-                        horizontalAlignment: Text.AlignHCenter
-                        verticalAlignment: Text.AlignVCenter
-                    }
-                    background: Rectangle {
-                        radius: 6
-                        color: parent.hovered
-                            ? Qt.rgba(theme.surface1.r, theme.surface1.g, theme.surface1.b, 0.6)
-                            : "transparent"
-                    }
-                    ToolTip.text: dataFetcher.loading ? "正在刷新" : "刷新"
-                    ToolTip.visible: hovered
-                    ToolTip.delay: 500
                 }
-
-                Button {
-                    flat: true
-                    Layout.preferredWidth: panel.compactLayout ? 32 : cfg.iconButtonSize
-                    Layout.preferredHeight: cfg.iconButtonSize
-                    onClicked: settingsPanel.open()
-                    contentItem: Text {
-                        text: "⚙"
-                        color: theme.subtext0
-                        font.pixelSize: cfg.fontLarge
-                        horizontalAlignment: Text.AlignHCenter
-                        verticalAlignment: Text.AlignVCenter
-                    }
-                    background: Rectangle {
-                        radius: 6
-                        color: parent.hovered
-                            ? Qt.rgba(theme.surface1.r, theme.surface1.g, theme.surface1.b, 0.6)
-                            : "transparent"
-                    }
-                    ToolTip.text: "设置"
-                    ToolTip.visible: hovered
-                    ToolTip.delay: 500
-                }
-
-                Button {
-                    flat: true
-                    Layout.preferredWidth: panel.compactLayout ? 32 : cfg.iconButtonSize
-                    Layout.preferredHeight: cfg.iconButtonSize
-                    onClicked: helpPanel.open()
-                    contentItem: Text {
-                        text: "?"
-                        color: theme.subtext1
-                        font.pixelSize: cfg.fontLarge
-                        font.bold: true
-                        horizontalAlignment: Text.AlignHCenter
-                        verticalAlignment: Text.AlignVCenter
-                    }
-                    background: Rectangle {
-                        radius: 6
-                        color: parent.hovered
-                            ? Qt.rgba(theme.surface1.r, theme.surface1.g, theme.surface1.b, 0.6)
-                            : "transparent"
-                    }
-                    ToolTip.text: "快捷键帮助"
-                    ToolTip.visible: hovered
-                    ToolTip.delay: 500
-                }
-
-                Button {
-                    flat: true
-                    Layout.preferredWidth: panel.compactLayout ? 32 : cfg.iconButtonSize
-                    Layout.preferredHeight: cfg.iconButtonSize
+                HeaderButton { hint: "设置"; glyph: "settings"; onClicked: settingsPanel.open() }
+                HeaderButton { hint: "快捷键帮助"; glyph: "help"; onClicked: helpPanel.open() }
+                HeaderButton {
+                    hint: "关闭"
+                    glyph: "close"
+                    accent: theme.red
                     onClicked: panel.panelVisible = false
-                    contentItem: Text {
-                        text: "✕"
-                        color: theme.subtext0
-                        font.pixelSize: cfg.fontLarge
-                        horizontalAlignment: Text.AlignHCenter
-                        verticalAlignment: Text.AlignVCenter
-                    }
-                    background: Rectangle {
-                        radius: 6
-                        color: parent.hovered
-                            ? Qt.rgba(theme.red.r, theme.red.g, theme.red.b, 0.2)
-                            : "transparent"
-                    }
-                    ToolTip.text: "关闭"
-                    ToolTip.visible: hovered
-                    ToolTip.delay: 500
                 }
             }
 
-            // ── 选项卡 ──
-            RowLayout {
+            // 滑块以标签索引定位，调整面板宽度时仍与按钮严格对齐。
+            Rectangle {
                 id: tabBar
                 Layout.fillWidth: true
                 Layout.minimumWidth: 0
-                spacing: 4
+                Layout.preferredHeight: cfg.controlHeight + 8
                 readonly property int currentIndex: panel.activeTabIndex
+                readonly property var tabs: cfg.entryTypes
+                readonly property real slotWidth: (width - 8) / tabs.length
+                property real position: currentIndex
+                radius: 12
+                color: Qt.alpha(theme.mantle, 0.68)
+                border.color: theme.hairline
 
-                property var tabs: [
-                    { label: "📋 待办" },
-                    { label: "💭 灵感" },
-                    { label: "📓 日志" }
-                ]
-
+                Behavior on position {
+                    enabled: panel.panelVisible && cfg.switchDuration > 0
+                    NumberAnimation { duration: cfg.switchDuration; easing.type: Easing.OutCubic }
+                }
+                Rectangle {
+                    x: 4 + tabBar.position * tabBar.slotWidth
+                    y: 4
+                    width: tabBar.slotWidth
+                    height: parent.height - 8
+                    radius: 9
+                    color: theme.light ? theme.floating : Qt.alpha(theme.blue, 0.16)
+                    border.color: Qt.alpha(theme.blue, 0.22)
+                }
                 Repeater {
                     model: tabBar.tabs
-
                     delegate: Button {
+                        id: tab
                         required property var modelData
                         required property int index
-
-                        Layout.fillWidth: true
-                        Layout.minimumWidth: 0
-                        Layout.preferredHeight: cfg.controlHeight
+                        readonly property bool selected: tabBar.currentIndex === index
+                        readonly property color ink: selected ? theme.blue : hovered ? theme.text : theme.muted
+                        x: 4 + index * tabBar.slotWidth
+                        y: 4
+                        width: tabBar.slotWidth
+                        height: tabBar.height - 8
+                        padding: 0
                         flat: true
+                        Accessible.name: modelData.label
+                        Accessible.selected: selected
                         onClicked: panel.setMainTab(index)
-
-                        contentItem: Text {
-                            text: modelData.label
-                            elide: Text.ElideRight
-                            color: tabBar.currentIndex === index ? theme.text : theme.subtext1
-                            font.pixelSize: cfg.fontBase
-                            font.bold: tabBar.currentIndex === index
-                            horizontalAlignment: Text.AlignHCenter
-                            verticalAlignment: Text.AlignVCenter
+                        ToolTip.text: "Ctrl+" + (index + 1)
+                        ToolTip.visible: hovered
+                        ToolTip.delay: 500
+                        contentItem: Item {
+                            Row {
+                                anchors.centerIn: parent
+                                spacing: 6
+                                PanelIcon {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    name: tab.modelData.type
+                                    size: cfg.fontBase + 2
+                                    ink: tab.ink
+                                    visible: tab.width >= cfg.fontBase * 3 + 22
+                                }
+                                Text {
+                                    text: tab.modelData.label
+                                    color: tab.ink
+                                    font.pixelSize: cfg.fontBase
+                                    font.weight: tab.selected ? Font.DemiBold : Font.Medium
+                                }
+                            }
                         }
-
                         background: Rectangle {
-                            radius: 8
-                            color: tabBar.currentIndex === index
-                                ? Qt.rgba(theme.surface1.r, theme.surface1.g, theme.surface1.b, 0.5)
-                                : "transparent"
-                        }
-
-                        ToolTip {
-                            text: "Ctrl+" + (index + 1)
-                            visible: parent.hovered
-                            delay: 500
+                            radius: 9
+                            color: tab.down ? theme.selectedFill : !tab.selected && (tab.hovered || tab.visualFocus) ? theme.hoverFill : "transparent"
+                            Behavior on color { ColorAnimation { duration: cfg.feedbackDuration } }
                         }
                     }
                 }
-            }
-
-            Rectangle {
-                Layout.fillWidth: true
-                height: 1
-                color: Qt.rgba(theme.surface1.r, theme.surface1.g, theme.surface1.b, 0.3)
             }
 
             // ── 数据刷新协调器 ──
@@ -778,6 +732,12 @@ PanelWindow {
         closePolicy: Popup.NoAutoClose
         padding: 10
 
+        enter: Transition {
+            NumberAnimation { property: "opacity"; from: 0; to: 1; duration: cfg.feedbackDuration }
+        }
+        exit: Transition {
+            NumberAnimation { property: "opacity"; to: 0; duration: cfg.feedbackDuration }
+        }
         property string kind: "info"
         readonly property color accentColor: kind === "error" ? theme.red
             : kind === "warning" ? theme.peach
@@ -796,8 +756,8 @@ PanelWindow {
         }
 
         background: Rectangle {
-            radius: 8
-            color: Qt.rgba(toast.accentColor.r, toast.accentColor.g, toast.accentColor.b, 0.16)
+            radius: 10
+            color: Qt.tint(theme.floating, Qt.alpha(toast.accentColor, 0.12))
             border.color: Qt.rgba(toast.accentColor.r, toast.accentColor.g, toast.accentColor.b, 0.7)
             border.width: 1
         }

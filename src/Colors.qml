@@ -31,6 +31,16 @@ Item {
     property color maroon: "#eba0ac"
     property color teal: "#94e2d5"
 
+    // 取色方案中相邻 surface 色可能非常接近，用文字色的透明度表达层级。
+    readonly property bool light: base.hslLightness > 0.5
+    readonly property color hairline: Qt.alpha(text, light ? 0.16 : 0.11)
+    readonly property color fieldFill: light ? Qt.alpha("white", 0.60) : Qt.alpha(text, 0.055)
+    readonly property color rowFill: light ? Qt.alpha("white", 0.46) : Qt.alpha(text, 0.035)
+    readonly property color hoverFill: Qt.alpha(text, 0.09)
+    readonly property color selectedFill: Qt.alpha(blue, light ? 0.10 : 0.13)
+    readonly property color floating: Qt.tint(base, Qt.alpha(light ? "white" : text, light ? 0.8 : 0.055))
+    readonly property color muted: Qt.tint(text, Qt.alpha(base, light ? 0.19 : 0.30))
+
     // ── Catppuccin 预设调色板 ──
     readonly property var palettes: ({
         "mocha": {

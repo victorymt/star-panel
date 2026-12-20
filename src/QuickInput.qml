@@ -13,7 +13,7 @@ import "StarcatchCommands.js" as StarcatchCommands
 Item {
     id: root
 
-    readonly property int mainRowHeight: cfg.controlHeight
+    readonly property int mainRowHeight: cfg.controlHeight + 10
     readonly property int attachmentRowHeight: cfg.compactControlHeight
     implicitHeight: logImageInputVisible ? mainRowHeight + attachmentRowHeight : mainRowHeight
     property bool inputActive: textInput.activeFocus || logImageField.activeFocus
@@ -22,7 +22,7 @@ Item {
     property int commandTimeoutMs: 15000
     readonly property bool attachmentBusy: clipboardImagePaste.busy
     readonly property bool busy: root.submitting || root.attachmentBusy
-    readonly property bool compact: width < 320
+    readonly property bool compact: width < 250 + 6 * cfg.fontSmall
     readonly property bool logImageInputVisible: !cmdMode && typeSelector.typeModels[typeSelector.currentIndex].type === "log"
     readonly property string pipeHelperPath: Quickshell.shellDir + "/src/starcatch-pipe.sh"
 
@@ -86,12 +86,12 @@ Item {
 
     Rectangle {
         anchors.fill: parent
-        radius: 10
-        color: theme ? Qt.rgba(theme.surface0.r, theme.surface0.g, theme.surface0.b, 0.6) : "#313244"
+        radius: 12
+        color: root.inputActive ? Qt.tint(theme.floating, Qt.alpha(theme.blue, 0.045)) : theme.fieldFill
         border.width: 1
-        border.color: root.inputActive
-            ? (theme ? Qt.rgba(theme.blue.r, theme.blue.g, theme.blue.b, 0.4) : Qt.rgba(0.54, 0.71, 0.98, 0.4))
-            : (theme ? Qt.rgba(theme.surface1.r, theme.surface1.g, theme.surface1.b, 0.3) : Qt.rgba(0.27, 0.34, 0.38, 0.3))
+        border.color: root.inputActive ? Qt.alpha(theme.blue, 0.65) : theme.hairline
+        Behavior on color { ColorAnimation { duration: cfg.feedbackDuration } }
+        Behavior on border.color { ColorAnimation { duration: cfg.feedbackDuration } }
 
         // ── 命令模式候选列表（显示在输入框上方） ──
         ColumnLayout {
@@ -117,7 +117,7 @@ Item {
                 Layout.fillWidth: true
                 implicitHeight: Math.max(32, cmdList.count * 26 + 8)
                 radius: 8
-                color: Qt.rgba(theme.surface0.r, theme.surface0.g, theme.surface0.b, 0.95)
+                color: theme.floating
                 border.width: 1
                 border.color: Qt.rgba(theme.surface1.r, theme.surface1.g, theme.surface1.b, 0.4)
 
@@ -197,25 +197,22 @@ Item {
                 spacing: 6
 
             // 模式徽章（vim 风格 INSERT/NORMAL/CMD）
-            Text {
-                text: root.submitting ? "提交中…" : root.cmdMode ? "⌨ CMD"
-                    : (root.inputActive ? "✎ INSERT" : "▸ NORMAL")
-                color: root.cmdMode ? (theme ? theme.blue : "#89b4fa")
-                    : (root.inputActive ? (theme ? theme.green : "#a6e3a1")
-                                        : (theme ? theme.subtext1 : "#a6adc8"))
-                font.pixelSize: cfg.fontTiny
-                font.bold: true
+            Rectangle {
+                id: modeBadge
+                readonly property color ink: root.cmdMode ? theme.mauve : root.inputActive ? theme.blue : theme.muted
                 visible: !root.compact || root.submitting
-                Layout.preferredWidth: Math.max(64, implicitWidth)
-                horizontalAlignment: Text.AlignHCenter
-                verticalAlignment: Text.AlignVCenter
-            }
-
-            // 类型选择指示器
-            Text {
-                text: typeSelector.typeModels[typeSelector.currentIndex].icon
-                font.pixelSize: cfg.fontMedium
-                visible: !root.cmdMode && !root.compact
+                Layout.preferredWidth: Math.max(64, cfg.fontTiny * 6)
+                Layout.preferredHeight: cfg.fontTiny + 13
+                radius: 6
+                color: Qt.alpha(ink, 0.12)
+                Behavior on color { ColorAnimation { duration: cfg.feedbackDuration } }
+                Text {
+                    anchors.centerIn: parent
+                    text: root.submitting ? "提交中…" : root.cmdMode ? "CMD" : root.inputActive ? "INSERT" : "NORMAL"
+                    color: modeBadge.ink
+                    font.pixelSize: cfg.fontTiny
+                    font.bold: true
+                }
             }
 
             // 快速输入框
@@ -226,8 +223,8 @@ Item {
                 Layout.fillWidth: true
                 verticalAlignment: Text.AlignVCenter
                 color: theme ? theme.text : "#cdd6f4"
-                placeholderTextColor: theme ? theme.subtext1 : "#a6adc8"
-                placeholderText: root.cmdMode ? "命令" : "快速捕获..."
+                placeholderTextColor: theme.muted
+                placeholderText: root.cmdMode ? "命令" : "快速捕获…"
                 font.pixelSize: cfg.fontBase
                 clip: true
                 activeFocusOnPress: true
@@ -403,40 +400,39 @@ Item {
             Button {
                 id: typeSelector
                 enabled: !root.busy
-                property var typeModels: [
-                    { type: "todo", label: "📋 待办", icon: "📋" },
-                    { type: "idea", label: "💭 灵感", icon: "💭" },
-                    { type: "log",  label: "📓 日志", icon: "📓" }
-                ]
+                readonly property var typeModels: cfg.entryTypes
                 readonly property int currentIndex: panel.activeTabIndex
-                Layout.preferredWidth: root.compact ? cfg.iconButtonSize : implicitWidth
-
-                function indexFromType(type) {
-                    for (var i = 0; i < typeModels.length; i++) {
-                        if (typeModels[i].type === type) return i;
-                    }
-                    return 0;
-                }
-
-                contentItem: Text {
-                    text: root.compact ? typeSelector.typeModels[typeSelector.currentIndex].icon
-                        : typeSelector.typeModels[typeSelector.currentIndex].label
-                    color: theme ? theme.subtext0 : "#a6adc8"
-                    font.pixelSize: cfg.fontSmall
-                }
-
+                readonly property var entry: typeModels[currentIndex]
+                Layout.preferredWidth: root.compact ? cfg.iconButtonSize : cfg.fontSmall * 3 + 32
+                Layout.preferredHeight: cfg.compactControlHeight
+                padding: 0
                 flat: true
+                Accessible.name: entry.label
                 ToolTip.visible: hovered
-                ToolTip.text: typeModels[currentIndex].label
-                onClicked: {
-                    root.setTypeIndex((typeSelector.currentIndex + 1) % typeSelector.typeModels.length);
+                ToolTip.text: entry.label + " · Tab 切换类型"
+                onClicked: root.setTypeIndex((currentIndex + 1) % typeModels.length)
+                contentItem: Item {
+                    Row {
+                        anchors.centerIn: parent
+                        spacing: 5
+                        PanelIcon {
+                            anchors.verticalCenter: parent.verticalCenter
+                            name: typeSelector.entry.type
+                            size: cfg.fontSmall + 4
+                            ink: theme.blue
+                        }
+                        Text {
+                            text: typeSelector.entry.label
+                            visible: !root.compact
+                            color: theme.text
+                            font.pixelSize: cfg.fontSmall
+                        }
+                    }
                 }
-
                 background: Rectangle {
-                    radius: 6
-                    color: parent.hovered && theme
-                        ? Qt.rgba(theme.surface1.r, theme.surface1.g, theme.surface1.b, 0.5)
-                        : "transparent"
+                    radius: 8
+                    color: typeSelector.hovered || typeSelector.visualFocus ? theme.selectedFill : theme.hoverFill
+                    Behavior on color { ColorAnimation { duration: cfg.feedbackDuration } }
                 }
             }
 
@@ -451,13 +447,11 @@ Item {
                 spacing: 6
                 visible: root.logImageInputVisible
 
-                Text {
-                    text: "📎"
-                    color: theme ? theme.subtext1 : "#a6adc8"
-                    font.pixelSize: cfg.fontSmall
-                    Layout.preferredWidth: 64
-                    horizontalAlignment: Text.AlignHCenter
-                    verticalAlignment: Text.AlignVCenter
+                PanelIcon {
+                    name: "attach"
+                    ink: theme.muted
+                    size: cfg.fontBase + 2
+                    Layout.preferredWidth: modeBadge.visible ? modeBadge.width : size
                 }
 
                 TextField {
@@ -466,7 +460,7 @@ Item {
                     readOnly: root.submitting
                     Layout.fillWidth: true
                     color: theme ? theme.text : "#cdd6f4"
-                    placeholderTextColor: theme ? theme.subtext1 : "#a6adc8"
+                    placeholderTextColor: theme.muted
                     placeholderText: "图片路径，或 Ctrl+V 粘贴图片"
                     font.pixelSize: cfg.fontSmall
                     verticalAlignment: Text.AlignVCenter

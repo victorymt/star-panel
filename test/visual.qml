@@ -52,6 +52,38 @@ ShellRoot {
                 actual.panelVisible = false;
                 verify(!actual.visible);
             }
+            function test_filters() {
+                const cfg = findChild(actual, "panelConfig");
+                cfg.animationDuration = 0;
+                cfg.uiScale = 1.6;
+                cfg.panelWidth = 280;
+                actual.panelVisible = true;
+                actual.setMainTab(0);
+                const todos = actual.currentList();
+                tryCompare(findChild(actual, "panelLoader"), "loading", false);
+                todos.items = Array.from({ length: 18 }, (_, i) => ({
+                    id: String(i), title: "待办 " + i, project: "项目" + i,
+                    status: "⬜", rawStatus: "Pending", priority: "🟢", due: "-", tags: []
+                }));
+                const combo = findChild(actual, "todoProject");
+                tryCompare(combo, "count", 20);
+                cfg.panelWidth = 640;
+                tryVerify(() => combo.popup.width > combo.width);
+                verify(combo.popup.width + combo.x <= todos.width + 1);
+                verify(!combo.contentItem.truncated);
+                combo.forceActiveFocus();
+                keyClick(Qt.Key_Space);
+                tryCompare(combo.popup, "visible", true);
+                for (let i = 0; i < 12; ++i) keyClick(Qt.Key_Down);
+                compare(combo.highlightedIndex, 12);
+                tryVerify(() => combo.popup.contentItem.contentY > 0);
+                keyClick(Qt.Key_Return);
+                tryCompare(combo.popup, "visible", false);
+                compare(todos.filterProject, combo.model[12].value);
+                compare(todos.filteredItems.length, 1);
+                todos.setProjectFilter("");
+                actual.panelVisible = false;
+            }
             function test_layout() {
                 const cfg = findChild(actual, "panelConfig");
                 const backdrop = findChild(actual, "panelBackdrop");
@@ -63,7 +95,8 @@ ShellRoot {
                 actual.setMainTab(1);
                 ideas.setFilterDays(0);
                 tryCompare(loader, "loading", false);
-                for (const spec of [{ width: 420, scale: 1, name: "default" },
+                for (const spec of [{ width: 900, scale: 1.6, name: "wide" },
+                                    { width: 420, scale: 1, name: "default" },
                                     { width: 280, scale: 1.6, name: "narrow" }]) {
                     cfg.panelWidth = spec.width;
                     cfg.uiScale = spec.scale;

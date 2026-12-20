@@ -57,7 +57,7 @@ try {
     }
   }
   if (visual) {
-    for (const file of ["default", "default-edit", "narrow", "narrow-edit"]) {
+    for (const file of ["wide", "wide-edit", "default", "default-edit", "narrow", "narrow-edit"]) {
       const png = fs.readFileSync(path.join(screenshotDir, file + ".png"));
       if (png.length < 1000 || png.readUInt32BE(16) < 200 || png.readUInt32BE(20) < 200)
         throw new Error("Invalid screenshot: " + file);

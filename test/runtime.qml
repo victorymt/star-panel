@@ -402,6 +402,21 @@ ShellRoot {
                     verify(quickInput.cmdMode);
                     compare(field("captureText").text, ":");
                 }
+                function test_narrow_log_opens_first_hidden_image() {
+                    logList.visible = true;
+                    logList.width = 248;
+                    logList.items = [{ id: "L1", title: "10:15", content: "图片", tags: [], images: ["", "", "", ""] }];
+                    tryVerify(() => findChild(logList, "moreImages") !== null);
+                    const more = findChild(logList, "moreImages");
+                    tryCompare(more, "hiddenCount", 3);
+                    verify(more.mapToItem(logList, more.width, 0).x <= logList.width);
+                    mouseClick(more);
+                    tryCompare(logList.detailPopupControl, "previewImageIndex", 1);
+                    logList.detailPopupControl.handleEscape();
+                    tryCompare(logList.detailPopupControl, "visible", false);
+                    logList.width = panel.width;
+                    tryCompare(more, "hiddenCount", 1);
+                }
                 function test_detail_preview_only_resets_on_escape_and_close() {
                     logList.visible = true;
                     logList.items = [

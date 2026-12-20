@@ -242,11 +242,11 @@ Item {
         }
         names.sort();
 
-        var options = [{ kind: "all", value: "", label: "📁 全部项目" }];
+        var options = [{ kind: "all", value: "", label: "全部项目" }];
         for (var n = 0; n < names.length; n++) {
-            options.push({ kind: "named", value: names[n], label: "📁 " + names[n] });
+            options.push({ kind: "named", value: names[n], label: "" + names[n] });
         }
-        options.push({ kind: "unassigned", value: null, label: "📁 未分类" });
+        options.push({ kind: "unassigned", value: null, label: "未分类" });
         return options;
     }
 
@@ -334,66 +334,43 @@ Item {
         }
     }
 
-    // ── 过滤器栏（chips + 搜索框，两行布局，与 Idea/Log 对齐） ──
-    ColumnLayout {
+    GridLayout {
         id: filterBar
         anchors.top: parent.top
         anchors.left: parent.left
         anchors.right: parent.right
-        spacing: 4
+        columns: width >= 230 + 23 * cfg.fontSmall ? 3 : width >= 210 + 10 * cfg.fontSmall ? 2 : 1
+        rowSpacing: 7
+        columnSpacing: 8
 
-        property var filters: [
-            { label: "⬜ 待办",   status: "Pending" },
-            { label: "✅ 已完成", status: "Done" },
-            { label: "📦 已归档", status: "Archived" }
-        ]
-
-        // 第一行：过滤 chips
-        RowLayout {
-            Layout.fillWidth: true
-            spacing: 4
-
+        Row {
+            Layout.columnSpan: filterBar.columns === 2 ? 2 : 1
+            spacing: 2
             Repeater {
-                model: filterBar.filters
-
-                delegate: Button {
+                model: [
+                    { label: "待办", status: "Pending" },
+                    { label: "已完成", status: "Done" },
+                    { label: "已归档", status: "Archived" }
+                ]
+                delegate: FilterChip {
                     required property var modelData
-                    required property int index
-
-                    flat: true
+                    text: modelData.label
+                    selected: root.filterStatus === modelData.status
                     onClicked: root.filterStatus = modelData.status
-                    Layout.preferredWidth: implicitWidth
-
-                    contentItem: Text {
-                        text: modelData.label
-                        color: root.filterStatus === modelData.status ? colors.text : colors.subtext1
-                        font.pixelSize: cfg.fontSmall
-                        font.bold: root.filterStatus === modelData.status
-                        horizontalAlignment: Text.AlignHCenter
-                        verticalAlignment: Text.AlignVCenter
-                    }
-
-                    background: Rectangle {
-                        radius: 6
-                        color: root.filterStatus === modelData.status
-                            ? Qt.rgba(colors.surface1.r, colors.surface1.g, colors.surface1.b, 0.5)
-                            : parent.hovered || parent.visualFocus
-                                ? Qt.rgba(colors.surface1.r, colors.surface1.g, colors.surface1.b, 0.25)
-                                : "transparent"
-                    }
                 }
             }
-
-            Item { Layout.fillWidth: true }
         }
 
-        // 第二行：项目筛选（项目名来自当前已加载的全部待办）
-        ComboBox {
+        FilterCombo {
             id: projectCombo
+            objectName: "todoProject"
+            glyph: "folder"
+            menuWidth: Math.max(width, filterBar.width - x)
             Layout.fillWidth: true
+            Layout.minimumWidth: 0
+            Layout.preferredWidth: Math.max(140, 52 + 6 * cfg.fontSmall)
             Layout.preferredHeight: cfg.compactControlHeight
             model: root.projectOptions
-            textRole: "label"
             KeyNavigation.tab: searchField
             KeyNavigation.backtab: filterBar
 
@@ -417,150 +394,18 @@ Item {
                 var option = root.projectOptions[currentIndex];
                 root.setProjectFilter(option ? option.value : "");
             }
-
-            contentItem: Text {
-                text: projectCombo.currentIndex >= 0
-                    && projectCombo.currentIndex < root.projectOptions.length
-                    ? root.projectOptions[projectCombo.currentIndex].label : "📁 全部项目"
-                color: colors ? colors.text : "#cdd6f4"
-                font.pixelSize: cfg.fontSmall
-                verticalAlignment: Text.AlignVCenter
-                elide: Text.ElideRight
-            }
-
-            background: Rectangle {
-                radius: 6
-                color: projectCombo.hovered
-                    ? Qt.rgba(colors.surface1.r, colors.surface1.g, colors.surface1.b, 0.4)
-                    : Qt.rgba(colors.surface0.r, colors.surface0.g, colors.surface0.b, 0.3)
-                border.width: projectCombo.visualFocus ? 1 : 0
-                border.color: colors ? Qt.rgba(colors.blue.r, colors.blue.g, colors.blue.b, 0.3) : "transparent"
-            }
-
-            delegate: ItemDelegate {
-                required property var modelData
-                required property int index
-                width: projectCombo.width
-                // ComboBox does not automatically forward highlightedIndex to
-                // custom delegates; keep keyboard navigation visibly focused.
-                highlighted: projectCombo.highlightedIndex === index
-
-                contentItem: Text {
-                    text: modelData.label
-                    color: projectCombo.currentIndex === index
-                        ? (colors ? colors.text : "#cdd6f4")
-                        : (colors ? colors.subtext0 : "#a6adc8")
-                    font.pixelSize: cfg.fontSmall
-                    font.bold: projectCombo.currentIndex === index
-                    verticalAlignment: Text.AlignVCenter
-                    elide: Text.ElideRight
-                }
-
-                background: Rectangle {
-                    color: highlighted
-                        ? Qt.rgba(colors.surface1.r, colors.surface1.g, colors.surface1.b, 0.4)
-                        : "transparent"
-                }
-            }
-
-            popup: Popup {
-                y: projectCombo.height
-                width: projectCombo.width
-                implicitHeight: Math.min(contentItem.implicitHeight + padding * 2, 260)
-                padding: 4
-
-                contentItem: ListView {
-                    clip: true
-                    implicitHeight: contentHeight
-                    model: projectCombo.popup.visible ? projectCombo.delegateModel : null
-                    // Follow the highlighted option so a long project list
-                    // scrolls as the user presses Up/Down.
-                    currentIndex: projectCombo.highlightedIndex
-                    highlightRangeMode: ListView.ApplyRange
-                    highlightMoveDuration: 0
-
-                    ScrollBar.vertical: ScrollBar {
-                        policy: ScrollBar.AsNeeded
-                    }
-                }
-
-                background: Rectangle {
-                    radius: 8
-                    color: colors ? Qt.rgba(colors.base.r, colors.base.g, colors.base.b, 0.96) : "#1e1e2e"
-                    border.width: 1
-                    border.color: colors ? Qt.rgba(colors.surface1.r, colors.surface1.g, colors.surface1.b, 0.4) : "#45475a"
-                }
-            }
-
-            indicator: Text {
-                text: "▾"
-                color: colors ? colors.subtext0 : "#a6adc8"
-                font.pixelSize: cfg.fontTiny
-                anchors.right: parent.right
-                anchors.rightMargin: 8
-                anchors.verticalCenter: parent.verticalCenter
-            }
         }
 
-        // 第三行：搜索框（占满宽度，与 IdeaList/LogList 一致）
-        TextField {
+        EntrySearch {
             id: searchField
             Layout.fillWidth: true
+            Layout.minimumWidth: 0
+            Layout.preferredWidth: 220
             Layout.preferredHeight: cfg.compactControlHeight
-            placeholderText: "🔍 搜索"
-            placeholderTextColor: colors ? colors.subtext1 : "#a6adc8"
-            color: colors ? colors.text : "#cdd6f4"
-            font.pixelSize: cfg.fontSmall
-            verticalAlignment: Text.AlignVCenter
-            leftPadding: 6
-            rightPadding: clearBtn.visible ? cfg.compactControlHeight : 6
-            background: Rectangle {
-                radius: 6
-                color: searchField.activeFocus
-                    ? Qt.rgba(colors.surface1.r, colors.surface1.g, colors.surface1.b, 0.4)
-                    : Qt.rgba(colors.surface0.r, colors.surface0.g, colors.surface0.b, 0.3)
-                border.width: searchField.activeFocus ? 1 : 0
-                border.color: searchField.activeFocus
-                    ? Qt.rgba(colors.blue.r, colors.blue.g, colors.blue.b, 0.3)
-                    : "transparent"
-            }
+            targetList: listView
+            placeholderText: "搜索待办"
             onTextChanged: root.searchText = text
-
-            KeyNavigation.tab: listView
             KeyNavigation.backtab: projectCombo
-
-            Keys.onPressed: function(event) {
-                if (event.key === Qt.Key_Escape) {
-                    if (searchField.text !== "") {
-                        searchField.text = "";
-                    } else {
-                        searchField.focus = false;
-                        listView.forceActiveFocus();
-                    }
-                    panel.switchToEnglishIme();
-                    event.accepted = true;
-                } else if (panel.handleEmacsEdit(searchField, event)) {
-                    return;
-                }
-            }
-
-            Text {
-                id: clearBtn
-                text: "✕"
-                color: colors ? colors.subtext1 : "#a6adc8"
-                font.pixelSize: cfg.fontSmall
-                width: cfg.compactControlHeight
-                height: parent.height
-                anchors.right: parent.right
-                anchors.verticalCenter: parent.verticalCenter
-                visible: searchField.text !== ""
-                horizontalAlignment: Text.AlignHCenter
-                verticalAlignment: Text.AlignVCenter
-                MouseArea {
-                    anchors.fill: parent
-                    onClicked: { searchField.text = ""; searchField.focus = false; }
-                }
-            }
         }
     }
 
@@ -584,7 +429,7 @@ Item {
                 if (searchText.trim()) return "🔍 没有匹配的结果";
                 if (items.length === 0) return "✨ 暂无待办\n一切都在掌控之中~";
                 if (selectedProject !== "")
-                    return "📁 项目「" + projectLabel + "」没有待办任务";
+                    return "项目「" + projectLabel + "」没有待办任务";
                 if (filterStatus === "Pending") return "⬜ 没有待办任务";
                 if (filterStatus === "Done") return "✅ 没有已完成任务";
                 return "📦 没有已归档任务";
@@ -617,7 +462,7 @@ Item {
         visible: true
         model: root.filteredItems
         clip: true
-        spacing: 4
+        spacing: 6
         focus: true
         currentIndex: 0
         // 保留滚动位置与高亮项：model 替换（改状态 / 30s 刷新 / 搜索）时
@@ -789,9 +634,12 @@ Item {
             required property var modelData
             required property int index
 
+            readonly property bool compact: width < cfg.fontBase * 14 + 100
             width: ListView.view.width
-            implicitHeight: Math.max(48, contentRow.implicitHeight + 16)
+            implicitHeight: Math.max(48, contentRow.implicitHeight + 18)
             highlighted: ListView.isCurrentItem
+            horizontalPadding: 12
+            verticalPadding: 9
 
             Keys.onPressed: function(event) {
                 if (event.key === Qt.Key_Space && !event.modifiers) {
@@ -813,8 +661,10 @@ Item {
 
                 // 优先级指示器
                 Rectangle {
-                    width: 6
-                    height: parent.height
+                    implicitWidth: 4
+                    Layout.fillHeight: true
+                    Layout.topMargin: 3
+                    Layout.bottomMargin: 3
                     radius: 2
                     color: {
                         switch (modelData.priority) {
@@ -828,6 +678,7 @@ Item {
 
                 // 状态图标
                 Text {
+                    visible: !itemDel.compact || modelData.status !== "⬜"
                     text: modelData.status === "✅" ? "✓" :
                           modelData.status === "📦" ? "📦" : "○"
                     color: colors ? colors.subtext0 : "#a6adc8"
@@ -837,7 +688,8 @@ Item {
                 // 标题 + 描述 + 标签
                 ColumnLayout {
                     Layout.fillWidth: true
-                    spacing: 1
+                    Layout.minimumWidth: 0
+                    spacing: 3
 
                     RowLayout {
                         spacing: 4
@@ -848,6 +700,9 @@ Item {
                             text: modelData.title
                             color: colors ? colors.text : "#cdd6f4"
                             font.pixelSize: cfg.fontBase
+                            font.weight: Font.DemiBold
+                            maximumLineCount: itemDel.compact ? 2 : 1
+                            wrapMode: Text.Wrap
                             elide: Text.ElideRight
                             Layout.fillWidth: true
 
@@ -858,10 +713,6 @@ Item {
 
                         EntryQuickActions {
                             revealed: itemDel.hovered
-                            editColor: colors ? colors.blue : "#89b4fa"
-                            copyColor: colors ? colors.green : "#a6e3a1"
-                            hoverColor: colors ? Qt.rgba(colors.surface1.r, colors.surface1.g, colors.surface1.b, 0.55) : "#45475a"
-                            iconSize: cfg.fontSmall
                             onEditRequested: {
                                 listView.currentIndex = itemDel.index;
                                 root._trackCurrent();
@@ -878,13 +729,20 @@ Item {
                     Text {
                         text: modelData.description || ""
                         color: colors ? colors.subtext0 : "#a6adc8"
-                        font.pixelSize: cfg.fontBase
+                        font.pixelSize: cfg.fontSmall
                         wrapMode: Text.Wrap
                         maximumLineCount: 2
                         elide: Text.ElideRight
                         Layout.fillWidth: true
-                        visible: modelData.description && modelData.description !== ""
+                        visible: text.length > 0
                         opacity: modelData.status === "✅" ? 0.5 : 0.85
+                    }
+
+                    Text {
+                        visible: itemDel.compact && text !== ""
+                        text: dueLabel.text
+                        color: dueLabel.color
+                        font.pixelSize: cfg.fontSmall
                     }
 
                     // 标签
@@ -896,22 +754,15 @@ Item {
 
                 // 截止日期
                 Text {
+                    id: dueLabel
+                    visible: !itemDel.compact && text !== ""
                     text: panel.getDueText(modelData.due)
                     color: panel.getDueColor(modelData.due, colors)
                     font.pixelSize: cfg.fontSmall
                 }
             }
 
-            background: Rectangle {
-                radius: 8
-                color: itemDel.highlighted
-                    ? Qt.rgba(colors.surface2.r, colors.surface2.g, colors.surface2.b, 0.5)
-                    : hovered
-                        ? Qt.rgba(colors.surface1.r, colors.surface1.g, colors.surface1.b, 0.3)
-                        : "transparent"
-                border.width: itemDel.highlighted ? 1 : 0
-                border.color: Qt.rgba(colors.blue.r, colors.blue.g, colors.blue.b, 0.6)
-            }
+            background: EntrySurface { control: itemDel }
 
             onClicked: {
                 listView.currentIndex = index;

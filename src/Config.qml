@@ -19,6 +19,12 @@ Item {
 
     readonly property real defaultPanelWidth: 420
 
+    readonly property var entryTypes: [
+        { type: "todo", label: "待办" },
+        { type: "idea", label: "灵感" },
+        { type: "log", label: "日志" }
+    ]
+
     // ── 默认显示的标签页 ──
     property int defaultTab: 0  // 0=todo, 1=idea, 2=log
 

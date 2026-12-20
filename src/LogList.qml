@@ -18,8 +18,10 @@ Item {
     readonly property alias detailPopupControl: detailPopup
     readonly property alias editPopupControl: editPopup
     readonly property alias currentIndex: listView.currentIndex
-    readonly property int maxInlineImages: 3
-    readonly property int inlineThumbnailWidth: 64
+    // 给正文和编辑/复制按钮保留空间。折叠数量与预览起点始终使用同一上限。
+    readonly property int maxInlineImages: Math.max(1, Math.min(3,
+        Math.floor((width - 180 - cfg.fontSmall * 2) / (inlineThumbnailWidth + 6))))
+    readonly property int inlineThumbnailWidth: width < 310 ? 44 : 64
     readonly property int inlineThumbnailHeight: 48
 
     // vim gg/dd/gt 状态机
@@ -169,12 +171,14 @@ Item {
     }
 
     // ── 过滤器栏（时间范围 + 搜索）──
-    ColumnLayout {
+    GridLayout {
         id: filterBar
         anchors.top: parent.top
         anchors.left: parent.left
         anchors.right: parent.right
-        spacing: 4
+        columns: width >= 240 + 26 * cfg.fontSmall ? 2 : 1
+        columnSpacing: 8
+        rowSpacing: 7
 
         property var filters: [
             { label: "今天", days: 1 },
@@ -185,97 +189,29 @@ Item {
         ]
 
         Flow {
-            Layout.fillWidth: true
-            spacing: 4
-
+            Layout.fillWidth: filterBar.columns === 1
+            Layout.minimumWidth: 0
+            spacing: 2
             Repeater {
                 model: filterBar.filters
-
-                delegate: Button {
+                delegate: FilterChip {
                     required property var modelData
-                    required property int index
-
-                    flat: true
+                    text: modelData.label
+                    selected: root.filterDays === modelData.days
                     enabled: cfg.settingsLoaded
                     onClicked: root.filterDays = modelData.days
-                    width: implicitWidth
-
-                    contentItem: Text {
-                        text: modelData.label
-                        color: root.filterDays === modelData.days ? colors.text : colors.subtext1
-                        font.pixelSize: cfg.fontSmall
-                        font.bold: root.filterDays === modelData.days
-                        horizontalAlignment: Text.AlignHCenter
-                        verticalAlignment: Text.AlignVCenter
-                    }
-
-                    background: Rectangle {
-                        radius: 6
-                        color: root.filterDays === modelData.days
-                            ? Qt.rgba(colors.surface1.r, colors.surface1.g, colors.surface1.b, 0.5)
-                            : parent.hovered || parent.visualFocus
-                                ? Qt.rgba(colors.surface1.r, colors.surface1.g, colors.surface1.b, 0.25)
-                                : "transparent"
-                    }
                 }
             }
         }
 
-        TextField {
+        EntrySearch {
             id: searchField
             Layout.fillWidth: true
+            Layout.minimumWidth: 0
             Layout.preferredHeight: cfg.compactControlHeight
-            placeholderText: "🔍 搜索日志..."
-            placeholderTextColor: colors ? colors.subtext1 : "#a6adc8"
-            color: colors ? colors.text : "#cdd6f4"
-            font.pixelSize: cfg.fontSmall
-            verticalAlignment: Text.AlignVCenter
-            rightPadding: clearBtn.visible ? cfg.compactControlHeight : 6
-            background: Rectangle {
-                radius: 6
-                color: searchField.activeFocus
-                    ? Qt.rgba(colors.surface1.r, colors.surface1.g, colors.surface1.b, 0.4)
-                    : Qt.rgba(colors.surface0.r, colors.surface0.g, colors.surface0.b, 0.3)
-                border.width: searchField.activeFocus ? 1 : 0
-                border.color: searchField.activeFocus
-                    ? Qt.rgba(colors.blue.r, colors.blue.g, colors.blue.b, 0.3)
-                    : "transparent"
-            }
+            targetList: listView
+            placeholderText: "搜索日志"
             onTextChanged: root.searchText = text
-
-            KeyNavigation.tab: listView
-            Keys.onPressed: function(event) {
-                if (event.key === Qt.Key_Escape) {
-                    if (searchField.text !== "") {
-                        searchField.text = "";
-                    } else {
-                        searchField.focus = false;
-                        listView.forceActiveFocus();
-                    }
-                    panel.switchToEnglishIme();
-                    event.accepted = true;
-                } else if (panel.handleEmacsEdit(searchField, event)) {
-                    return;
-                }
-            }
-
-            Text {
-                id: clearBtn
-                text: "✕"
-                color: colors ? colors.subtext1 : "#a6adc8"
-                font.pixelSize: cfg.fontSmall
-                width: cfg.compactControlHeight
-                height: parent.height
-                anchors.right: parent.right
-                anchors.verticalCenter: parent.verticalCenter
-                visible: searchField.text !== ""
-                horizontalAlignment: Text.AlignHCenter
-                verticalAlignment: Text.AlignVCenter
-                MouseArea {
-                    anchors.fill: parent
-                    onClicked: { searchField.text = ""; searchField.focus = false; }
-                }
-            }
         }
     }
 
@@ -318,14 +254,14 @@ Item {
     ListView {
         id: listView
         anchors.top: filterBar.bottom
-        anchors.topMargin: 4
+        anchors.topMargin: 8
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: parent.bottom
         visible: true
         model: root.filteredItems
         clip: true
-        spacing: 4
+        spacing: 6
         focus: true
         currentIndex: 0
         // 保留滚动位置与高亮项：model 替换时按 id 还原 currentIndex，
@@ -470,8 +406,10 @@ Item {
             required property int index
 
             width: ListView.view.width
-            implicitHeight: Math.max(56, itemContent.implicitHeight + 16)
+            implicitHeight: Math.max(56, itemContent.implicitHeight + 18)
             highlighted: ListView.isCurrentItem
+            horizontalPadding: 12
+            verticalPadding: 9
 
             contentItem: RowLayout {
                 id: itemContent
@@ -481,7 +419,8 @@ Item {
                     id: contentColumn
                     Layout.fillWidth: true
                     Layout.alignment: Qt.AlignVCenter
-                    spacing: 2
+                    Layout.minimumWidth: 0
+                    spacing: 3
 
                     Text {
                         text: modelData.content || ""
@@ -511,10 +450,6 @@ Item {
 
                         EntryQuickActions {
                             revealed: itemDel.hovered
-                            editColor: colors ? colors.blue : "#89b4fa"
-                            copyColor: colors ? colors.green : "#a6e3a1"
-                            hoverColor: colors ? Qt.rgba(colors.surface1.r, colors.surface1.g, colors.surface1.b, 0.55) : "#45475a"
-                            iconSize: cfg.fontSmall
                             onEditRequested: {
                                 listView.currentIndex = itemDel.index;
                                 root._trackCurrent();
@@ -551,7 +486,7 @@ Item {
                     Layout.minimumWidth: implicitWidth
                     Layout.maximumWidth: implicitWidth
                     implicitWidth: visibleImageCount * root.inlineThumbnailWidth
-                        + (hasOverflow ? 46 : 0)
+                        + (hasOverflow ? overflowThumbnail.width : 0)
                         + Math.max(0, tileCount - 1) * inlineThumbnailRow.spacing
                     implicitHeight: Math.max(root.inlineThumbnailHeight, contentColumn.implicitHeight)
                     visible: (itemDel.modelData.images || []).length > 0
@@ -619,10 +554,11 @@ Item {
 
                         Rectangle {
                             id: overflowThumbnail
+                            objectName: "moreImages"
                             readonly property int hiddenCount: root.hiddenImageCount(itemDel.modelData.images)
 
                             visible: hiddenCount > 0
-                            width: 46
+                            width: root.width < 310 ? 34 : 46
                             height: inlineThumbnailRow.height
                             radius: 6
                             color: overflowMouse.containsMouse
@@ -656,16 +592,7 @@ Item {
                 }
             }
 
-            background: Rectangle {
-                radius: 8
-                color: itemDel.highlighted
-                    ? Qt.rgba(colors.surface2.r, colors.surface2.g, colors.surface2.b, 0.5)
-                    : hovered
-                        ? Qt.rgba(colors.surface1.r, colors.surface1.g, colors.surface1.b, 0.3)
-                        : "transparent"
-                border.width: itemDel.highlighted ? 1 : 0
-                border.color: Qt.rgba(colors.blue.r, colors.blue.g, colors.blue.b, 0.6)
-            }
+            background: EntrySurface { control: itemDel }
 
             onClicked: {
                 listView.currentIndex = index;

@@ -133,20 +133,24 @@ Item {
         });
     }
 
-    ColumnLayout {
+    GridLayout {
         id: rangeBar
         anchors.top: parent.top
         anchors.left: parent.left
         anchors.right: parent.right
-        spacing: 4
+        columns: width >= 210 + 10 * cfg.fontSmall ? 2 : 1
+        columnSpacing: 8
+        rowSpacing: 7
 
-        ComboBox {
+        FilterCombo {
             id: rangeSelector
             objectName: "ideaRange"
             Layout.fillWidth: true
             Layout.preferredHeight: cfg.compactControlHeight
             enabled: cfg.settingsLoaded
-            textRole: "label"
+            glyph: "calendar"
+            Layout.minimumWidth: 0
+            Layout.preferredWidth: 140
             model: [
                 { label: "近 7 天", days: 7 },
                 { label: "近 30 天", days: 30 },
@@ -154,90 +158,34 @@ Item {
             ]
             currentIndex: root.filterDays === 0 ? 2 : root.filterDays === 30 ? 1 : 0
             onActivated: root.setFilterDays(model[index].days)
-            font.pixelSize: cfg.fontSmall
-            palette.button: colors.surface0
-            palette.buttonText: colors.text
-            palette.base: colors.base
-            palette.text: colors.text
-            palette.highlight: colors.surface2
-            palette.highlightedText: colors.text
+        }
+
+        EntrySearch {
+            id: searchField
+            Layout.fillWidth: true
+            Layout.minimumWidth: 0
+            Layout.preferredWidth: 220
+            Layout.preferredHeight: cfg.compactControlHeight
+            targetList: listView
+            placeholderText: "搜索灵感 · " + root.rangeName(root.displayedFilterDays >= 0
+                ? root.displayedFilterDays : root.filterDays)
+            onTextChanged: root.searchText = text
         }
 
         Text {
             Layout.fillWidth: true
+            Layout.columnSpan: rangeBar.columns
             visible: root.displayedFilterDays >= 0 && root.displayedFilterDays !== root.filterDays
             text: "当前显示：" + root.rangeName(root.displayedFilterDays)
-            color: colors.subtext1
+            color: theme.muted
             font.pixelSize: cfg.fontSmall
             wrapMode: Text.WordWrap
         }
     }
 
-    // ── 搜索框 ──
-    TextField {
-        id: searchField
-        anchors.top: rangeBar.bottom
-        anchors.topMargin: 4
-        anchors.left: parent.left
-        anchors.right: parent.right
-        height: cfg.compactControlHeight
-        placeholderText: "搜索灵感 · " + root.rangeName(root.displayedFilterDays >= 0
-            ? root.displayedFilterDays : root.filterDays)
-        placeholderTextColor: colors ? colors.subtext1 : "#a6adc8"
-        color: colors ? colors.text : "#cdd6f4"
-        font.pixelSize: cfg.fontSmall
-        verticalAlignment: Text.AlignVCenter
-        rightPadding: clearBtn.visible ? cfg.compactControlHeight : 6
-        background: Rectangle {
-            radius: 6
-            color: searchField.activeFocus
-                ? Qt.rgba(colors.surface1.r, colors.surface1.g, colors.surface1.b, 0.4)
-                : Qt.rgba(colors.surface0.r, colors.surface0.g, colors.surface0.b, 0.3)
-            border.width: searchField.activeFocus ? 1 : 0
-            border.color: searchField.activeFocus
-                ? Qt.rgba(colors.blue.r, colors.blue.g, colors.blue.b, 0.3)
-                : "transparent"
-        }
-        onTextChanged: root.searchText = text
-
-        KeyNavigation.tab: listView
-            Keys.onPressed: function(event) {
-                if (event.key === Qt.Key_Escape) {
-                    if (searchField.text !== "") {
-                        searchField.text = "";
-                    } else {
-                        searchField.focus = false;
-                        listView.forceActiveFocus();
-                    }
-                    panel.switchToEnglishIme();
-                    event.accepted = true;
-                } else if (panel.handleEmacsEdit(searchField, event)) {
-                    return;
-                }
-            }
-
-        Text {
-            id: clearBtn
-            text: "✕"
-            color: colors ? colors.subtext1 : "#a6adc8"
-            font.pixelSize: cfg.fontSmall
-            width: cfg.compactControlHeight
-            height: parent.height
-            anchors.right: parent.right
-            anchors.verticalCenter: parent.verticalCenter
-            visible: searchField.text !== ""
-            horizontalAlignment: Text.AlignHCenter
-            verticalAlignment: Text.AlignVCenter
-            MouseArea {
-                anchors.fill: parent
-                onClicked: { searchField.text = ""; searchField.focus = false; }
-            }
-        }
-    }
-
     // ── 空状态 ──
     Rectangle {
-        anchors.top: searchField.bottom
+        anchors.top: rangeBar.bottom
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: parent.bottom
@@ -270,15 +218,15 @@ Item {
     // ── 灵感列表 ──
     ListView {
         id: listView
-        anchors.top: searchField.bottom
-        anchors.topMargin: 4
+        anchors.top: rangeBar.bottom
+        anchors.topMargin: 8
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: parent.bottom
         visible: true
         model: root.filteredItems
         clip: true
-        spacing: 4
+        spacing: 6
         focus: true
         currentIndex: 0
         // 保留滚动位置与高亮项：model 替换时按 id 还原 currentIndex，
@@ -423,12 +371,14 @@ Item {
             required property int index
 
             width: ListView.view.width
-            implicitHeight: Math.max(52, contentColumn.implicitHeight + 16)
+            implicitHeight: Math.max(52, contentColumn.implicitHeight + 18)
             highlighted: ListView.isCurrentItem
+            horizontalPadding: 12
+            verticalPadding: 9
 
             contentItem: ColumnLayout {
                 id: contentColumn
-                spacing: 2
+                spacing: 3
 
                 RowLayout {
                     spacing: 4
@@ -438,17 +388,15 @@ Item {
                         text: modelData.title || "(untitled)"
                         color: colors ? colors.text : "#cdd6f4"
                         font.pixelSize: cfg.fontBase
-                        font.bold: true
+                        font.weight: Font.DemiBold
+                        maximumLineCount: itemDel.width < 320 ? 2 : 1
+                        wrapMode: Text.Wrap
                         elide: Text.ElideRight
                         Layout.fillWidth: true
                     }
 
                     EntryQuickActions {
                         revealed: itemDel.hovered
-                        editColor: colors ? colors.blue : "#89b4fa"
-                        copyColor: colors ? colors.green : "#a6e3a1"
-                        hoverColor: colors ? Qt.rgba(colors.surface1.r, colors.surface1.g, colors.surface1.b, 0.55) : "#45475a"
-                        iconSize: cfg.fontSmall
                         onEditRequested: {
                             listView.currentIndex = itemDel.index;
                             root._trackCurrent();
@@ -478,16 +426,7 @@ Item {
                 }
             }
 
-            background: Rectangle {
-                radius: 8
-                color: itemDel.highlighted
-                    ? Qt.rgba(colors.surface2.r, colors.surface2.g, colors.surface2.b, 0.5)
-                    : hovered
-                        ? Qt.rgba(colors.surface1.r, colors.surface1.g, colors.surface1.b, 0.3)
-                        : "transparent"
-                border.width: itemDel.highlighted ? 1 : 0
-                border.color: Qt.rgba(colors.blue.r, colors.blue.g, colors.blue.b, 0.6)
-            }
+            background: EntrySurface { control: itemDel }
 
             onClicked: {
                 listView.currentIndex = index;
