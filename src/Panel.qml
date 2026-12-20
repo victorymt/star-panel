@@ -53,6 +53,10 @@ PanelWindow {
         helpPanel.open();
     }
 
+    readonly property bool modalOpen: helpPanel.visible || settingsPanel.visible
+        || todoList.editPopupControl.visible || ideaList.editPopupControl.visible || logList.editPopupControl.visible
+        || todoList.detailPopupControl.visible || ideaList.detailPopupControl.visible || logList.detailPopupControl.visible
+
     // ── 关闭最顶层弹窗或面板本身（Esc / q / Ctrl+Q 共用） ──
     // 优先级：help → settings → edit/detail 弹窗 → 面板
     function closeTopOrSelf() {
@@ -289,38 +293,43 @@ PanelWindow {
     }
 
     // ── 显隐控制 ──
-    // slideOffset: 0 = 显示；panelWidth + panelMargin = 隐藏（backdrop 滑出屏幕右边）
     property bool panelVisible: false
     property bool commandDeleteArmed: false
     property string commandDeleteType: ""
     property string commandDeleteId: ""
-    property real slideOffset: panelWidth + panelMargin
-    Behavior on slideOffset {
-        NumberAnimation {
-            duration: cfg.animationDuration
-            easing.type: Easing.OutQuint
-        }
+    // 只对展开比例做动画。隐藏时修改宽度不会把全屏输入层重新映射到桌面。
+    property real reveal: 0
+    readonly property real slideOffset: (1 - reveal) * (panelWidth + panelMargin)
+    visible: panelVisible || reveal > 0
+
+    NumberAnimation {
+        id: slide
+        target: panel
+        property: "reveal"
     }
 
-    visible: panelVisible || slideOffset < panelWidth + panelMargin
-
     onPanelVisibleChanged: {
-        slideOffset = panelVisible ? 0 : (panelWidth + panelMargin);
+        // 连续按快捷键时从当前位置反向，剩余路程越短，耗时越短。
+        slide.stop();
+        const end = panelVisible ? 1 : 0;
+        const duration = panelVisible ? cfg.openDuration : cfg.closeDuration;
+        slide.duration = Math.round(duration * Math.abs(end - reveal));
+        if (slide.duration === 0) {
+            reveal = end;
+        } else {
+            slide.to = end;
+            slide.easing.type = panelVisible ? Easing.OutCubic : Easing.InOutQuad;
+            slide.start();
+        }
         if (panelVisible) {
-            // 显示时立即刷新一次，避免长时间隐藏后看到过期数据
+            // 即时聚焦，避免在滑入结束后打断已经开始的搜索或键盘导航。
+            if (!quickInput.submitting && !modalOpen)
+                quickInput.focusInput();
             dataFetcher.reload();
         }
     }
 
-    // 宽度变化时更新隐藏位置，防止面板异常显示
-    onPanelWidthChanged: {
-        if (!panelVisible) {
-            slideOffset = panelWidth + panelMargin;
-        }
-    }
-
     Component.onCompleted: {
-        slideOffset = panelWidth + panelMargin;
         // 主题初始化由 Config.settingsLoader 完成后调用 theme.initFromSettings()，
         // 避免启动时 matugen 色闪现后才套用预设。
         Qt.callLater(() => dataFetcher.reload());
@@ -347,8 +356,8 @@ PanelWindow {
     MouseArea {
         anchors.fill: parent
         enabled: panelVisible
-        onClicked: {
-            if (mouse.x < backdrop.x || mouse.x > backdrop.x + backdrop.width) {
+        onClicked: function(mouse) {
+            if (!backdrop.contains(backdrop.mapFromItem(this, mouse.x, mouse.y))) {
                 panelVisible = false;
             }
         }
@@ -358,7 +367,7 @@ PanelWindow {
     Rectangle {
         id: backdrop
         objectName: "panelBackdrop"
-        x: parent.width - panelWidth - panelMargin + slideOffset
+        x: Math.round(parent.width - panelWidth - panelMargin + slideOffset)
         y: panelMargin
         width: panelWidth
         height: parent.height - panelMargin * 2
@@ -614,6 +623,28 @@ PanelWindow {
                 Layout.minimumWidth: 0
                 Layout.fillHeight: true
                 currentIndex: tabBar.currentIndex
+
+                // 页面和键盘目标立即切换，仅让新内容从切换方向轻移到位。
+                property int previousIndex: 0
+                property real arrival: 1
+                property real offset: 0
+                opacity: 0.75 + 0.25 * arrival
+                transform: Translate { x: tabContent.offset * (1 - tabContent.arrival) }
+                onCurrentIndexChanged: {
+                    if (panel.panelVisible && cfg.switchDuration > 0) {
+                        offset = currentIndex > previousIndex ? 10 : -10;
+                        arrive.restart();
+                    }
+                    previousIndex = currentIndex;
+                }
+                NumberAnimation on arrival {
+                    id: arrive
+                    running: false
+                    from: 0
+                    to: 1
+                    duration: cfg.switchDuration
+                    easing.type: Easing.OutCubic
+                }
 
                 TodoList { id: todoList; items: dataFetcher.todos; loading: dataFetcher.todoLoading }
                 IdeaList {

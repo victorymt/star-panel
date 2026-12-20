@@ -15,6 +15,43 @@ ShellRoot {
                 if (completed) console.log("RUNTIME_RESULT " + JSON.stringify({
                     passed: qtest_results.passCount, failed: qtest_results.failCount }));
             }
+            function test_drawer() {
+                const cfg = findChild(actual, "panelConfig");
+                const input = findChild(actual, "captureText");
+                const backdrop = findChild(actual, "panelBackdrop");
+                tryCompare(cfg, "settingsLoaded", true);
+                cfg.animationDuration = 450;
+                cfg.panelWidth = 900;
+                verify(!actual.visible, "resizing a hidden panel must not map the input layer");
+                actual.panelVisible = true;
+                // Wayland 创建窗口时 contentItem 的宽度可能短暂为 0。
+                tryVerify(() => actual.reveal > 0.55 && actual.reveal < 1);
+                const opened = actual.reveal;
+                const start = backdrop.x;
+                actual.panelVisible = false;
+                compare(backdrop.x, start);
+                tryVerify(() => actual.reveal < opened && actual.reveal > 0);
+                const turning = backdrop.x;
+                actual.panelVisible = true;
+                compare(backdrop.x, turning);
+                tryCompare(input, "activeFocus", true);
+                actual.currentList().focusSearch();
+                tryCompare(actual, "reveal", 1);
+                tryVerify(() => actual.contentItem.width > 0);
+                compare(backdrop.x, actual.contentItem.width - cfg.panelWidth - cfg.panelMargin);
+                wait(60);
+                verify(actual.currentList().searchActive, "opening must not steal focus from search");
+                actual.switchTab(1);
+                actual.switchTab(-1);
+                compare(actual.activeTabIndex, 0);
+                actual.panelVisible = false;
+                tryCompare(actual, "visible", false);
+                cfg.animationDuration = 0;
+                actual.panelVisible = true;
+                compare(actual.reveal, 1);
+                actual.panelVisible = false;
+                verify(!actual.visible);
+            }
             function test_layout() {
                 const cfg = findChild(actual, "panelConfig");
                 const backdrop = findChild(actual, "panelBackdrop");

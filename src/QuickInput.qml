@@ -76,25 +76,6 @@ Item {
         };
     }
 
-    // 面板打开时延迟聚焦，配合滑入动画
-    Connections {
-        target: panel
-        function onPanelVisibleChanged() {
-            if (panel.panelVisible) {
-                focusTimer.start();
-            }
-        }
-    }
-
-    Timer {
-        id: focusTimer
-        interval: cfg.animationDuration
-        repeat: false
-        onTriggered: {
-            if (panel.panelVisible && !root.submitting) textInput.forceActiveFocus();
-        }
-    }
-
     ClipboardImagePaste {
         id: clipboardImagePaste
         toastTarget: panel

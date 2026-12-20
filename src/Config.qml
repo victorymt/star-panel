@@ -11,6 +11,11 @@ Item {
     property real panelMargin: 8
     property real panelRadius: 16
     property real animationDuration: 280
+    // 开合、切页与触控反馈共用一个速度设置，0 表示即时切换。
+    readonly property int openDuration: Math.max(0, Math.round(animationDuration))
+    readonly property int closeDuration: Math.round(openDuration * 0.68)
+    readonly property int switchDuration: Math.round(openDuration * 0.62)
+    readonly property int feedbackDuration: Math.round(openDuration * 0.4)
 
     readonly property real defaultPanelWidth: 420
 
